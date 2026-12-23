@@ -12,9 +12,11 @@ The password is kept only while the page is open: after a reload, log in again.
 
 The list shows every sandbox with its state. Open one to see its owner, limits and workspace, and to **start**, **stop** or **delete** it. Delete removes the sandbox files. A mounted folder is kept.
 
-**New sandbox** (plus button) asks for a name, an owner and whether it has network. The limits come from Settings.
+**New sandbox** (plus button) asks for a name, an owner and whether it has network. It can also mount a folder of the PC, below one of the allowed mount folders in Settings; code in the sandbox can then change the files in it. The limits come from Settings.
 
-The page cannot yet mount a folder, open a port, set grants or move ZIP files. Use the [API](../README.md#api) or the admin API for now.
+- **Files**: upload a ZIP file, which is unpacked in the workspace, or download the workspace or one folder as ZIP. At most 200 MB. An upload leaves out `.env` files, `node_modules` and `.venv`; a download holds everything. A stopped sandbox starts first.
+- **Shared with**: the tokens that may use the sandbox besides its owner. They can also delete it.
+- **Web app**: makes a link to a port of the sandbox. It works for one hour, only in a browser on the PC that runs Forge.
 
 ## SSH keys
 

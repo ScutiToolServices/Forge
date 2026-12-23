@@ -44,6 +44,21 @@ test('errors of both admin APIs are readable', async () => {
   await expect(api.saveSettings({ x: 1 })).rejects.toThrow('Unknown setting.')
 })
 
+test('a ZIP file goes up as raw bytes and comes down as a file', async () => {
+  const api = forgeApi(() => {})
+  await api.signIn(PASSWORD)
+  const zip = new File(['x'], 'site.zip')
+  server.mockReturnValueOnce(answer({ files: 3 }))
+  expect(await api.uploadZip('box', 'a & b', zip)).toBe(3)
+  const [path, options] = server.mock.lastCall!
+  expect(path).toBe('forge/admin/sandboxes/box/upload?dest=a+%26+b')
+  expect(options.body).toBe(zip)
+  expect(options.headers).toMatchObject({ 'Content-Type': 'application/octet-stream', 'X-Admin-Password': PASSWORD })
+  expect((await api.downloadZip('box', '.')).size).toBeGreaterThan(0)
+  server.mockReturnValueOnce(answer({ error: 'download is too large' }, 400))
+  await expect(api.downloadZip('box', '.')).rejects.toThrow('download is too large')
+})
+
 test.each([401, 403])('a password that stopped working (%i) leads to login and back to the same page', async (status) => {
   const api = forgeApi(() => sessionEnded(router))
   const router = createAppRouter(api, createMemoryHistory())
@@ -65,6 +80,25 @@ test('a failed image build says so in words about the image', async () => {
   await expect(buildImage(api)).rejects.toThrow()
   expect(toasts[0]).toMatchObject({ tone: 'error', text: expect.stringContaining('sandbox image could not be built') })
   expect(building.value).toBe(false)
+})
+
+test.each([[true, 'positive'], [false, 'error']])('a build that outlives the proxy is followed to its end (image %s)', async (image, tone) => {
+  const api = forgeApi(() => {})
+  await api.signIn(PASSWORD)
+  vi.useFakeTimers()
+  try {
+    server.mockReturnValueOnce(answer({ detail: 'service unreachable: ReadTimeout' }, 502))
+      .mockReturnValueOnce(answer({ docker: true, image: false, building: true }))
+      .mockReturnValueOnce(answer({ docker: true, image, building: false }))
+    const build = buildImage(api).catch(() => {})
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(building.value).toBe(true)
+    expect(toasts).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(3000)
+    await build
+    expect(toasts[0].tone).toBe(tone)
+    expect(building.value).toBe(false)
+  } finally { vi.useRealTimers() }
 })
 
 test('every navigation item has a page', () => {

@@ -135,6 +135,8 @@ def build_app(
     # Non-loopback host disables FastMCP's localhost-only Host check, so host.docker.internal is accepted.
     mcp = FastMCP(name="forge", instructions=INSTRUCTIONS, host="0.0.0.0", port=base.port)
 
+    building = False
+
     @mcp.custom_route("/health", methods=["GET"])
     async def health(request: Request) -> Response:
         docker, image = await probe_backend(forge.backend)
@@ -143,6 +145,7 @@ def build_app(
             "ready": bool(docker and image),
             "docker": docker,
             "image": image,
+            "building": building,
         })
 
     @mcp.custom_route("/", methods=["GET"])
@@ -169,7 +172,12 @@ def build_app(
         ]
 
     async def build_image() -> None:
-        await forge.backend.build_image()
+        nonlocal building
+        building = True
+        try:
+            await forge.backend.build_image()
+        finally:
+            building = False
 
     register(
         mcp,

@@ -8,7 +8,10 @@ export class ApiError extends Error {
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  /** A File goes as it is, anything else as JSON. */
   body?: unknown
+  /** The answer is a file: gives a Blob. */
+  file?: boolean
   signal?: AbortSignal
   /** For sign-in and first run: there a 401 means a wrong password or code, which the page shows. */
   signIn?: boolean
@@ -30,19 +33,21 @@ const TIMEOUT_MS = 30_000
 export class HttpClient {
   constructor(private readonly options: HttpOptions) {}
 
-  async request<T>(path: string, { method = 'GET', body, signal, signIn = false, slow = false }: RequestOptions = {}): Promise<T> {
+  async request<T>(path: string, { method = 'GET', body, signal, file = false, signIn = false, slow = false }: RequestOptions = {}): Promise<T> {
+    const raw = body instanceof Blob
     const timeout = slow ? undefined : AbortSignal.timeout(TIMEOUT_MS)
     let response: Response | undefined
     let text: string
     try {
       response = await fetch(this.options.base + path, {
         method,
-        headers: { ...this.options.headers(), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { ...this.options.headers(), ...(body !== undefined && { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }) },
+        body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.any([signal, timeout].filter((one) => one !== undefined)),
         cache: 'no-store',
         redirect: 'error', // the password header never follows a redirect
       })
+      if (file && response.ok) return await response.blob() as T
       text = await response.text()
     } catch (error) {
       if (signal?.aborted) throw error

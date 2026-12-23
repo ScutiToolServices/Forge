@@ -114,6 +114,3 @@ The web page has no playground. Call `GET /health`, then create a sandbox with a
 - [Docker on this device](docs/guide-docker-same-device.md)
 - [Docker on another device](docs/guide-docker-deployment-device.md)
 - [Without Docker](docs/guide-no-docker-same-device.md)
-- [Design](docs/superpowers/specs/2026-12-15-forge-sandbox-design.md)
-- [Delegation plan](docs/superpowers/plans/2026-12-15-forge-plan.md)
-- [Web UI plan](docs/superpowers/plans/2026-12-15-forge-web-ui-plan.md)

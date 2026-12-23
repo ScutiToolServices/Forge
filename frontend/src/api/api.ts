@@ -17,7 +17,8 @@ export interface Sandbox {
   grants: string[]
   state: 'running' | 'stopped' | 'missing'
 }
-export interface NewSandbox { name: string; owner: string; network: boolean }
+/** `mount` is a host folder below one of the allowed folders. */
+export interface NewSandbox { name: string; owner: string; network: boolean; mount?: string }
 
 export interface SshKey {
   id: string
@@ -49,7 +50,7 @@ export interface Setting {
   maximum: number | null
 }
 
-export interface Health { docker: boolean; image: boolean }
+export interface Health { docker: boolean; image: boolean; building: boolean }
 
 export interface Api {
   signedIn(): Promise<boolean>
@@ -63,6 +64,13 @@ export interface Api {
   startSandbox(name: string): Promise<void>
   stopSandbox(name: string): Promise<void>
   deleteSandbox(name: string): Promise<void>
+  /** `grants` replaces the whole list. */
+  shareSandbox(name: string, grants: string[]): Promise<Sandbox>
+  /** The address works for an hour, only in a browser on the PC that runs Forge. */
+  openPort(name: string, port: number): Promise<string>
+  /** Answers how many files were written. Starts a stopped sandbox, as `downloadZip` does. */
+  uploadZip(name: string, folder: string, zip: File): Promise<number>
+  downloadZip(name: string, folder: string): Promise<Blob>
   listKeys(): Promise<SshKey[]>
   addKey(fields: NewSshKey): Promise<SshKey>
   deleteKey(id: string): Promise<void>

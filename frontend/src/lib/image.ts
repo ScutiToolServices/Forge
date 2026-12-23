@@ -6,11 +6,12 @@ import { refresh } from './data'
 
 /** Outlives the page: a build goes on while another page is open. */
 export const building = ref(false)
+const POLL_MS = 3000
 
 export async function buildImage(api: Api) {
   building.value = true
   try {
-    await api.buildImage()
+    await api.buildImage().catch((error) => followBuild(api, error))
     toast('The sandbox image is ready.', 'positive')
   } catch (error) {
     // Anything else is a request that signing out stopped.
@@ -20,6 +21,17 @@ export async function buildImage(api: Api) {
     building.value = false
     refresh(api, 'health').catch(() => {}) // the page shows its own load error
   }
+}
+
+/** ServiceHub's proxy gives up after 30 seconds, but the build goes on. */
+async function followBuild(api: Api, error: unknown) {
+  if (!(error instanceof ApiError && [502, 504].includes(error.status))) throw error
+  let health
+  do {
+    await new Promise((done) => setTimeout(done, POLL_MS))
+    health = await api.getHealth()
+  } while (health.building)
+  if (!health.image) throw new ApiError(error.message, 503)
 }
 
 function failure({ status, message }: ApiError) {

@@ -1,6 +1,6 @@
 # Forge
 
-Sandbox tool service: an installable package (`scuti_forge`) and a self-hosted service around it. HTTP on `29409`, SSH on `29410`. This file is the one instruction file for every agent; `CLAUDE.md` imports it. Workspace rules: `D:\User\Documents\Programming\AGENTS.md`. Design: `docs/superpowers/specs/2026-12-15-forge-sandbox-design.md`.
+Sandbox tool service: an installable package (`scuti_forge`) and a self-hosted service around it. HTTP on `29409`, SSH on `29410`. This file is the one instruction file for every agent; `CLAUDE.md` imports it. Workspace rules: `D:\User\Documents\Programming\AGENTS.md`. Design: `.agents/specs/Forge-sandbox-design.md` in the workspace, outside this repo.
 
 ## Commands
 
@@ -186,7 +186,7 @@ Errors are `{"error": str}`. `Invalid` 400, `NotFound` 404, `Exists` 409, `Limit
 
 | Route | Body and reply |
 |---|---|
-| `GET /health` | no auth, under 6 s: `{"status":"ok","ready":bool,"docker":bool,"image":bool}` |
+| `GET /health` | no auth, under 6 s: `{"status":"ok","ready":bool,"docker":bool,"image":bool,"building":bool}` |
 | `GET /`, `/assets/*` | the web page from `web/`; `GET /admin/` redirects to it |
 | `GET`, `POST /api/sandboxes` | list; create `{name, network?, cpus?, memory_mb?, pids?, idle_minutes?}` (a `mount` field is 400) |
 | `GET`, `DELETE /api/sandboxes/{name}` | one sandbox |

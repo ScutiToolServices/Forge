@@ -12,6 +12,9 @@ import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import Icon from '../ui/Icon.vue'
 import { toast } from '../ui/toast'
 import { press } from '../ui/usePress'
+import FilesDialog from './FilesDialog.vue'
+import PortDialog from './PortDialog.vue'
+import ShareDialog from './ShareDialog.vue'
 import { STATES } from './states'
 
 const props = defineProps<{ sandbox: Sandbox }>()
@@ -20,19 +23,21 @@ const router = useRouter()
 const { ownerName } = useOwners()
 const working = ref(false)
 const deleting = ref(false)
+const sharing = ref(false)
+const opening = ref(false)
+const moving = ref(false)
+const upload = ref(false)
 const state = computed(() => STATES[props.sandbox.state])
 const facts = computed(() => {
-  const { owner, grants, network, limits, idle_minutes: idle, mount, created } = props.sandbox
+  const { owner, network, limits, idle_minutes: idle, created } = props.sandbox
   return [
     ['Owner', ownerName(owner)],
-    ['Shared with', grants.map(ownerName).join(', ') || 'Nobody'],
     ['Network', network ? 'On' : 'Off'],
     ['Stops when idle', idle ? `After ${idle.toLocaleString()} ${idle === 1 ? 'minute' : 'minutes'}` : 'Never'],
     ['CPUs', limits.cpus.toLocaleString()],
     ['Memory', `${limits.memory_mb.toLocaleString()} MB`],
     ['Processes', `At most ${limits.pids.toLocaleString()}`],
     ['Created', when(created)],
-    ['Workspace', mount ?? 'Its own storage'],
   ]
 })
 
@@ -48,6 +53,10 @@ async function turn(event: MouseEvent, next: 'running' | 'stopped') {
   working.value = false
   // Any other error is a request that signing out stopped.
   if (result?.error instanceof ApiError) toast(`${name}: ${result.error.message}`, 'error')
+}
+function files(up: boolean) {
+  upload.value = up
+  moving.value = true
 }
 async function remove() {
   const { name } = props.sandbox
@@ -71,7 +80,31 @@ async function remove() {
     <dl>
       <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
     </dl>
+    <ul class="list-group">
+      <li>
+        <span class="grow about"><strong>Files</strong><span class="small muted">{{ sandbox.mount ?? 'In its own storage' }}</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Upload a ZIP file" title="Upload a ZIP file" @click="files(true)"><Icon name="upload" /></button>
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Download as ZIP" title="Download as ZIP" @click="files(false)"><Icon name="download" /></button>
+        </div>
+      </li>
+      <li>
+        <span class="grow about"><strong>Shared with</strong><span class="small muted">{{ sandbox.grants.map(ownerName).join(', ') || 'Nobody' }}</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Share" title="Share" @click="sharing = true"><Icon name="share" /></button>
+        </div>
+      </li>
+      <li>
+        <span class="grow about"><strong>Web app</strong><span class="small muted">Open a port of the sandbox in the browser</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Open a port" title="Open a port" @click="opening = true"><Icon name="external" /></button>
+        </div>
+      </li>
+    </ul>
   </div>
+  <FilesDialog v-model:open="moving" :sandbox="sandbox" :upload="upload" />
+  <ShareDialog v-model:open="sharing" :sandbox="sandbox" />
+  <PortDialog v-model:open="opening" :sandbox="sandbox" />
   <ConfirmDialog v-model:open="deleting" title="Delete this sandbox?" action="Delete" :work="remove">
     “{{ sandbox.name }}” {{ sandbox.mount ? 'is removed. The mounted folder stays.' : 'and all its files are removed.' }} This cannot be undone.
   </ConfirmDialog>
@@ -81,6 +114,8 @@ async function remove() {
 .name { min-width: 0; margin-inline-end: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 16px 24px; margin: 0; }
+.tools { display: flex; gap: 2px; }
+.about { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 dt { color: var(--muted); font-size: 12px; }
 dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 </style>

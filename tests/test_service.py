@@ -3,6 +3,8 @@ import asyncio
 import json
 import re
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import asyncssh
@@ -62,6 +64,30 @@ def web_server():
 class ProxyBackend(FakeBackend):
     async def open_stream(self, name, argv, tty=False):
         return TcpStream(*await asyncio.open_connection("127.0.0.1", int(argv[-1])))
+
+
+def test_health_follows_the_image_build(tmp_path):
+    release = threading.Event()
+
+    class Backend(FakeBackend):
+        async def build_image(self):
+            await asyncio.to_thread(release.wait, 10)
+            raise RuntimeError("build failed")
+
+    auth = AdminAuth(tmp_path)
+    assert auth.setup(auth.reset_password(), PASSWORD)
+    app = build_app(Settings(data_dir=tmp_path), forge=Forge(Backend(), tmp_path))
+    with TestClient(app, base_url="http://localhost") as client, ThreadPoolExecutor(1) as pool:
+        assert client.get("/health").json()["building"] is False
+        build = pool.submit(client.post, "/admin/download", headers={"X-Admin-Password": PASSWORD})
+        try:
+            deadline = time.monotonic() + 5
+            while not client.get("/health").json()["building"]:
+                assert time.monotonic() < deadline
+        finally:
+            release.set()
+        assert build.result().status_code == 503
+        assert client.get("/health").json()["building"] is False
 
 
 def test_page_and_its_files(tmp_path):
