@@ -1,0 +1,138 @@
+"""Package tests with a fake backend; no Docker needed."""
+import io
+import tarfile
+import time
+import zipfile
+
+import pytest
+
+from scuti_forge import BackendDown, Exists, Forge, Invalid, LimitReached, NotFound, check_mount
+from scuti_forge.docker_backend import DockerBackend
+from scuti_forge.manager import _build_upload_tar
+from scuti_forge.types import ExecResult, Sandbox
+
+
+class FakeBackend:
+    def __init__(self):
+        self.states = {}
+        self.jobs_running = False
+        self.fail_create = False
+
+    async def create(self, sandbox):
+        if self.fail_create:
+            raise BackendDown("Docker is not reachable")
+        self.states[sandbox.name] = "stopped"
+
+    async def start(self, name):
+        self.states[name] = "running"
+
+    async def stop(self, name):
+        self.states[name] = "stopped"
+
+    async def delete(self, name):
+        self.states.pop(name, None)
+
+    async def state(self, name):
+        return self.states.get(name, "missing")
+
+    async def exec(self, name, argv, stdin=b"", timeout=60):
+        return ExecResult(3 if self.jobs_running else 0, b"")
+
+    async def close(self):
+        pass
+
+
+@pytest.fixture
+async def forge(tmp_path):
+    forge = Forge(FakeBackend(), tmp_path, max_sandboxes=2)
+    await forge.open()
+    yield forge
+    await forge.close()
+
+
+async def test_names_limits_and_failed_create(forge):
+    for bad in ("A", "a b", "../x", "x" * 40):
+        with pytest.raises(Invalid):
+            await forge.create(bad, "admin")
+    forge.backend.fail_create = True
+    with pytest.raises(BackendDown):
+        await forge.create("one", "admin")
+    forge.backend.fail_create = False
+    assert await forge.list() == []
+    await forge.create("one", "admin")
+    with pytest.raises(Exists):
+        await forge.create("one", "admin")
+    await forge.create("two", "admin")
+    with pytest.raises(LimitReached):
+        await forge.create("six", "admin")
+    await forge.delete("one")
+    with pytest.raises(NotFound):
+        await forge.get("one")
+
+
+async def test_idle_stop_respects_holds_and_jobs(forge):
+    await forge.create("box", "admin", idle_minutes=1)
+    await forge.start("box")
+
+    async def reap_when_idle():
+        forge._last_active["box"] = time.time() - 120
+        await forge._reap_once()
+        return forge.backend.states["box"]
+
+    async with forge.hold("box"):
+        assert await reap_when_idle() == "running"
+    forge.backend.jobs_running = True
+    assert await reap_when_idle() == "running"
+    forge.backend.jobs_running = False
+    assert await reap_when_idle() == "stopped"
+
+
+async def test_paths_cannot_leave_workspace(forge):
+    await forge.create("box", "admin")
+    for path in ("..", "../etc/passwd", "/etc/passwd", "/workspace/../etc", "C:\\x", "a\\b"):
+        with pytest.raises(Invalid):
+            await forge.read_file("box", path)
+
+
+def test_mount_check():
+    roots = ["D:\\code", "/srv/code"]
+    assert check_mount("d:/Code/app", roots) == "d:\\Code\\app"
+    assert check_mount("/srv/code/app", roots) == "/srv/code/app"
+    for bad in ("D:\\", "D:\\other", "D:\\code\\..\\windows", "D:\\codex", "/srv/codex", "/", "code/app"):
+        with pytest.raises(Invalid):
+            check_mount(bad, roots)
+    with pytest.raises(Invalid):
+        check_mount("D:\\code\\app", [])
+
+
+def _zip(*names):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name in names:
+            archive.writestr(name, b"x")
+    return out.getvalue()
+
+
+def test_upload_owns_parents_and_skips_secrets():
+    data, names, files = _build_upload_tar(
+        _zip("a/b/c.txt", ".env", "a/.env.local", ".env.example", "node_modules/x", "secrets/key")
+    )
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        members = {member.name: member for member in tar.getmembers()}
+    assert set(members) == {"a", "a/b", "a/b/c.txt", ".env.example"}
+    assert all(member.uid == 1000 and member.gid == 1000 for member in members.values())
+    assert members["a"].isdir() and files == 2
+    for bad in ("../x", "/x", "a/../../x", "C:/x"):
+        with pytest.raises(Invalid):
+            _build_upload_tar(_zip(bad))
+
+
+def test_container_is_contained():
+    config = DockerBackend()._container_config(Sandbox("box", "admin", 0.0, network=False))
+    host = config["HostConfig"]
+    assert config["User"] == "1000:1000"
+    assert host["CapDrop"] == ["ALL"] and host["Privileged"] is False
+    assert host["SecurityOpt"] == ["no-new-privileges:true"]
+    assert host["NetworkMode"] == "none"
+    assert [mount["Source"] for mount in host["Mounts"]] == ["forge-ws-box"]
+    assert not {"Binds", "PortBindings", "CapAdd"} & set(host)

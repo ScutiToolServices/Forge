@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Forge</title>
+<style>
+/* CSS copied from ToolCommon/src/scuti_tool_common/web/index.html - apply rulings */
+:root {
+  --bg: light-dark(#ffffff, #19191c);
+  --page: light-dark(#f5f7fb, #131315);
+  --surface: light-dark(#f3f5fa, #202023);
+  --text: light-dark(#1a2132, #eeeeef);
+  --accent: light-dark(#4444c6, #ff935a);
+  --radius: 8px;
+}
+/* Basic Forge UI structure */
+body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: var(--page); color: var(--text); }
+.content { padding: 32px; }
+h1 { font-size: 1.8rem; margin: 0 0 16px; }
+.section { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+th, td { padding: 12px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+</style>
+</head>
+<body>
+<main class="content">
+  <section id="signin" class="signin">
+    <h1>Forge</h1>
+    <form id="login">
+      <label for="password">Admin password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="primary" id="signin-button">Sign in</button>
+    </form>
+  </section>
+  <p><a href="admin/">Service admin</a></p>
+  <div id="panel" hidden>
+    <h1>Forge</h1>
+    <section id="sandboxes">
+      <h2>Sandboxes</h2>
+      <button id="create-sandbox">Create Sandbox</button>
+      <table id="sandbox-table">
+        <thead><tr><th>Name</th><th>Owner</th><th>State</th><th>Actions</th></tr></thead>
+        <tbody id="sandboxes-list"></tbody>
+      </table>
+    </section>
+    <section id="ssh-keys" class="section">
+      <h2>SSH Keys</h2>
+      <table id="ssh-table">
+        <thead><tr><th>Name</th><th>Linked Token</th><th>Actions</th></tr></thead>
+        <tbody id="ssh-list"></tbody>
+      </table>
+    </section>
+  </div>
+  <p id="message" role="status"></p>
+  <dialog id="confirm-delete" aria-labelledby="delete-label">
+    <p id="delete-label"></p>
+    <form method="dialog">
+      <button value="cancel" autofocus>Cancel</button>
+      <button value="delete">Delete</button>
+    </form>
+  </dialog>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let password = "";
+
+fetch("admin/state")
+  .then(response => response.ok ? response.json() : null)
+  .then(state => { if (state?.needs_setup) window.location.replace("admin/"); })
+  .catch(() => {});
+
+async function call(path, method = "GET") {
+  const response = await fetch(path, {method, headers: {"X-Admin-Password": password}});
+  if (response.status === 401 || response.status === 403) {
+    password = "";
+    $("signin").hidden = false;
+    $("panel").hidden = true;
+  }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+$("login").onsubmit = async (event) => {
+  event.preventDefault();
+  if ($("signin-button").disabled) return;
+  $("signin-button").disabled = true;
+  $("message").textContent = "Signing in…";
+  password = $("password").value;
+  $("password").value = "";
+  try {
+    await load();
+    $("signin").hidden = true;
+    $("panel").hidden = false;
+    $("message").textContent = "";
+  } catch (error) {
+    password = "";
+    $("message").textContent = error.message;
+    $("password").focus();
+  } finally {
+    $("signin-button").disabled = false;
+  }
+};
+
+function row(values, actions) {
+  const tr = document.createElement("tr");
+  for (const value of values) tr.insertCell().textContent = value;
+  const cell = tr.insertCell();
+  for (const [label, path, method, question] of actions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.onclick = async () => {
+      if (question && !await confirmDelete(question)) return;
+      button.disabled = true;
+      try {
+        await call(path, method);
+        await load();
+        $("message").textContent = "";
+      } catch (error) {
+        $("message").textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+    cell.append(button);
+  }
+  return tr;
+}
+
+function confirmDelete(question) {
+  const dialog = $("confirm-delete");
+  $("delete-label").textContent = question;
+  dialog.returnValue = "cancel";
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "delete"), {once: true});
+  });
+}
+
+async function load() {
+  const data = await call("forge/admin/sandboxes");
+  const keys = await call("forge/admin/keys");
+  $("sandboxes-list").replaceChildren(...data.sandboxes.map(s => {
+    const path = "forge/admin/sandboxes/" + encodeURIComponent(s.name);
+    return row([s.name, s.owner, s.state], [
+      ["Start", path + "/start", "POST"],
+      ["Stop", path + "/stop", "POST"],
+      ["Delete", path, "DELETE", `Delete sandbox ${s.name}?`]
+    ]);
+  }));
+  $("ssh-list").replaceChildren(...keys.keys.map(k => row([k.name, k.owner], [
+    ["Delete", "forge/admin/keys/" + encodeURIComponent(k.id), "DELETE", `Delete SSH key ${k.name}?`]
+  ])));
+}
+</script>
+</body>
+</html>

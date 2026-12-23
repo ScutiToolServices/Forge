@@ -1,0 +1,180 @@
+"""HTTP, MCP, web proxy and SSH against the fake backend."""
+import asyncio
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import asyncssh
+import pytest
+from starlette.testclient import TestClient
+
+from scuti_forge import Forge
+from scuti_forge.service.access import KeyStore
+from scuti_forge.service.app import build_app
+from scuti_forge.service.config import Settings
+from scuti_forge.service.ssh import serve_ssh
+from scuti_tool_common.admin_auth import AdminAuth
+from scuti_tool_common.tokens import TokenStore
+
+from tests.test_forge import FakeBackend
+
+PASSWORD = "a-long-test-password"
+
+
+class TcpStream:
+    def __init__(self, reader, writer):
+        self.reader, self.writer = reader, writer
+
+    async def read(self, size=65536):
+        return await self.reader.read(size)
+
+    async def write(self, data):
+        self.writer.write(data)
+        await self.writer.drain()
+
+    async def close(self):
+        self.writer.close()
+
+
+@pytest.fixture
+def web_server():
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(dict(self.headers))
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.send_header("Set-Cookie", "forge_key=stolen")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1], seen
+    server.shutdown()
+
+
+class ProxyBackend(FakeBackend):
+    async def open_stream(self, name, argv, tty=False):
+        return TcpStream(*await asyncio.open_connection("127.0.0.1", int(argv[-1])))
+
+
+def test_auth_isolation_mcp_and_proxy(tmp_path, web_server):
+    port, seen = web_server
+    app = build_app(Settings(data_dir=tmp_path), forge=Forge(ProxyBackend(), tmp_path))
+    with TestClient(app, base_url="http://localhost") as client:
+        # Closed until the admin password is set.
+        assert client.get("/api/sandboxes").status_code == 403
+        assert client.get("/forge/admin/sandboxes").status_code == 403
+        auth = AdminAuth(tmp_path)
+        assert auth.setup(auth.reset_password(), PASSWORD)
+        admin = {"X-Admin-Password": PASSWORD}
+        tokens = TokenStore(tmp_path / "tokens.json", "fg_")
+        one = {"X-Internal-Token": tokens.create("one")["token"]}
+        two = {"X-Internal-Token": tokens.create("two")["token"]}
+
+        assert client.get("/api/sandboxes").status_code == 401
+        assert client.get("/forge/admin/sandboxes").status_code == 401
+        assert client.post("/api/sandboxes", json={"name": "box"}, headers=one).status_code == 200
+        for extra in ({"mount": "/x"}, {"owner": "admin"}, {"grants": []}, {"cpus": 64}, {"idle_minutes": 0}):
+            assert client.post("/api/sandboxes", json={"name": "bad", **extra}, headers=one).status_code == 400, extra
+        assert client.get("/api/sandboxes/box", headers=two).status_code == 404
+        assert client.delete("/api/sandboxes/box", headers=two).status_code == 404
+        assert client.get("/api/sandboxes", headers=two).json() == {"sandboxes": []}
+        assert client.get("/forge/admin/sandboxes", headers=admin).json()["sandboxes"][0]["name"] == "box"
+
+        # MCP: the tool sees the caller of each request.
+        mcp = {**two, "Accept": "application/json, text/event-stream"}
+
+        def rpc(method, params, ident=1):
+            reply = client.post("/mcp", json={"jsonrpc": "2.0", "id": ident, "method": method, "params": params}, headers=mcp)
+            assert reply.status_code == 200, reply.text
+            data = next(line[5:] for line in reply.text.splitlines() if line.startswith("data:"))
+            return reply, json.loads(data)["result"]
+
+        reply, _ = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+        if session := reply.headers.get("mcp-session-id"):
+            mcp["mcp-session-id"] = session
+        client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=mcp)
+        _, listed = rpc("tools/call", {"name": "tool_forge_list", "arguments": {}}, 2)
+        assert not listed.get("isError") and '"box"' not in listed["content"][0]["text"]
+        _, stopped = rpc("tools/call", {"name": "tool_forge_stop", "arguments": {"name": "box"}}, 3)
+        assert stopped["isError"]
+
+        # Web proxy: a signed key becomes a cookie that never reaches the sandbox.
+        url = client.post("/forge/admin/sandboxes/box/open", json={"port": port}, headers=admin).json()["url"]
+        host = {"Host": url.split("/")[2]}
+        key = url.split("forge_key=")[1]
+        assert client.get("/", headers=host).status_code == 401
+        redirect = client.get(f"/?forge_key={key}", headers=host, follow_redirects=False)
+        assert redirect.status_code == 302 and "HttpOnly" in redirect.headers["set-cookie"]
+        page = client.get("/", headers={**host, "Cookie": f"forge_key={key}; app=1"})
+        assert page.text == "ok" and "set-cookie" not in page.headers
+        assert seen[-1]["cookie"] == "app=1"
+        other = {"Host": f"p{port}-other.localhost", "Cookie": f"forge_key={key}"}
+        assert client.get("/", headers=other).status_code == 401
+
+
+class ShellStream:
+    def __init__(self, argv):
+        self.chunks = [" ".join(argv).encode(), b""]
+
+    async def read(self, size=65536):
+        return self.chunks.pop(0) if self.chunks else b""
+
+    async def write(self, data):
+        pass
+
+    async def write_eof(self):
+        pass
+
+    async def close(self):
+        pass
+
+    async def wait(self):
+        return 3
+
+
+class ShellBackend(FakeBackend):
+    async def open_stream(self, name, argv, tty=False):
+        return ShellStream(argv)
+
+
+async def test_ssh_gateway(tmp_path):
+    forge = Forge(ShellBackend(), tmp_path)
+    await forge.open()
+    keys, tokens = KeyStore(tmp_path), TokenStore(tmp_path / "tokens.json", "fg_")
+    token = tokens.create("agent")
+    mine, stranger = (asyncssh.generate_private_key("ssh-ed25519") for _ in range(2))
+    await keys.add("laptop", mine.export_public_key().decode(), token["id"])
+    await forge.create("box", token["id"])
+    await forge.create("locked", "admin")
+    server = await serve_ssh(forge, keys, tokens, "127.0.0.1", 0, tmp_path)
+
+    def connect(user="box", key=mine):
+        return asyncssh.connect("127.0.0.1", server.get_port(), username=user, client_keys=[key], known_hosts=None)
+
+    try:
+        async with connect() as conn:
+            result = await conn.run("uname")
+            assert (result.stdout, result.exit_status) == ("/bin/sh -c uname", 3)
+            sftp = await conn.create_process(subsystem="sftp", encoding=None)
+            assert b"sftp-server" in await sftp.stdout.read()
+            with pytest.raises(asyncssh.ChannelOpenError):
+                await conn.open_connection("192.168.1.1", 80)
+            with pytest.raises(asyncssh.ChannelListenError):
+                await conn.forward_remote_port("", 0, "127.0.0.1", 1)
+        for user, key in (("locked", mine), ("box", stranger), ("missing", mine)):
+            with pytest.raises(asyncssh.PermissionDenied):
+                await connect(user, key)
+        tokens.revoke(token["id"])
+        with pytest.raises(asyncssh.PermissionDenied):
+            await connect()
+    finally:
+        server.close()
+        await server.wait_closed()
+        await forge.close()

@@ -1,0 +1,130 @@
+@echo off
+REM Starts the Forge service on port 29409 (syncs .venv with uv on each run).
+REM LABEL: Forge Service
+REM DESCRIPTION: Local sandbox tool service: create, run and manage isolated sandboxes.
+cd /d "%~dp0"
+if /i "%~1"=="run" goto run
+if /i "%~1"=="deploy" goto deploy
+if /i "%~1"=="zip" goto zip
+if /i "%~1"=="reset" goto reset
+if /i "%~1"=="reset-password" goto reset
+
+:menu
+echo.
+echo Forge
+echo.
+echo   1  Run the service
+echo   2  Deploy ^(publish to live, release^)
+echo   3  Build the release ZIP
+echo   4  Reset the admin password
+echo   Q  Quit
+echo.
+choice /c 1234Q /n /m "What do you want to do? "
+if errorlevel 5 exit /b 0
+if errorlevel 4 goto reset
+if errorlevel 3 goto zip
+if errorlevel 2 goto deploy
+goto run
+
+:run
+uv sync --extra service
+if errorlevel 1 (
+    echo uv sync failed. Install uv: winget install astral-sh.uv
+    pause
+    exit /b 1
+)
+call .venv\Scripts\activate.bat
+
+uv run --extra service forge
+set "FORGE_EXIT=%errorlevel%"
+pause
+exit /b %FORGE_EXIT%
+
+:reset
+echo   1  The local service
+echo   2  The Docker service
+choice /c 12 /n /m "Which one? "
+if errorlevel 2 (
+    docker compose exec forge python -m scuti_forge.service.run reset-password
+) else (
+    uv run --extra service forge reset-password
+)
+set "RESET_EXIT=%errorlevel%"
+pause
+exit /b %RESET_EXIT%
+
+rem ---- Deploy: publish code. Set optional startup overrides directly on the deployment device.
+rem Override the target: set DEPLOY_HOST / DEPLOY_DIR / DEPLOY_WEB_PORT before running, or put KEY=VALUE lines in the
+rem git-ignored tools\deploy.local.ini (copy tools\deploy.local.example.ini) so the address stays out of the repository.
+:deploy
+setlocal enabledelayedexpansion
+if exist "%~dp0tools\deploy.local.ini" for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%~dp0tools\deploy.local.ini") do set "%%A=%%B"
+if not defined DEPLOY_HOST set "DEPLOY_HOST=lex@scutiserver1.local"
+if not defined DEPLOY_DIR set "DEPLOY_DIR=/media/ZimaOS-HD/Apps/ToolServices/Forge"
+if not defined DEPLOY_WEB_PORT set "DEPLOY_WEB_PORT=7681"
+for %%I in ("%~dp0.") do set "ROOT=%%~fI"
+
+:d_menu
+echo.
+echo Target: %DEPLOY_HOST%:%DEPLOY_DIR%
+echo.
+echo   1  Publish code to the live branch
+echo   2  Preview publish ^(dry run^)
+echo   3  Fix server folder permissions ^(chown helper^)
+echo   R  Release ^(publish to live, then tag VERSION^)
+echo   Q  Quit
+echo.
+choice /c 123RQ /n /m "What do you want to do? "
+set "PICK=%errorlevel%"
+if %PICK%==5 exit /b 0
+if %PICK%==1 call :d_publish
+if %PICK%==2 call :d_publish --dry-run
+if %PICK%==3 call :d_fixperms
+if %PICK%==4 call :d_publish --release
+goto d_menu
+
+rem :d_publish [--dry-run | --release]
+:d_publish
+py "%ROOT%\tools\publish_live.py" %*
+if errorlevel 1 (echo Publish failed. & exit /b 1)
+if /i not "%~1"=="--dry-run" call :d_reminder "Code is on the live branch. On the server:" "git pull"
+exit /b 0
+
+rem The server's ssh user cannot chown by itself; root only exists in the web terminal.
+rem Copies the command to the clipboard and opens that terminal: paste, Enter.
+:d_fixperms
+for /f "tokens=1,2 delims=@" %%U in ("%DEPLOY_HOST%") do (set "SVUSER=%%U" & set "SVHOST=%%V")
+set "FIXCMD=chown -R %SVUSER% %DEPLOY_DIR%"
+echo %FIXCMD%| clip
+echo.
+echo Copied to the clipboard:
+echo   %FIXCMD%
+echo Opening http://%SVHOST%:%DEPLOY_WEB_PORT%/ ^(root shell^). Paste the command there and press Enter.
+start "" "http://%SVHOST%:%DEPLOY_WEB_PORT%/"
+exit /b 0
+
+rem :d_reminder <heading> <command> [note]
+:d_reminder
+echo.
+echo ---- NEXT ON THE SERVER ----
+echo %~1
+echo   cd %DEPLOY_DIR%
+set "SHOWCMD=%~2"
+echo   !SHOWCMD!
+if not "%~3"=="" echo   %~3
+echo ----------------------------
+exit /b 0
+
+rem ---- ZIP: build _zip_versions\Forge-<VERSION>.zip, select it in Explorer, and open GitHub's new-release page for that tag
+rem so the zip can be dragged onto it. Run it after the release is tagged (Deploy, option R).
+:zip
+setlocal
+for %%I in ("%~dp0.") do set "ROOT=%%~fI"
+py -3 "%ROOT%\tools\make_zip.py" || python "%ROOT%\tools\make_zip.py" || (echo ZIP creation failed. & pause & exit /b 1)
+set /p VER=<"%ROOT%\VERSION"
+start "" explorer /select,"%ROOT%\_zip_versions\Forge-%VER%.zip"
+start "" "https://github.com/ScutiToolServices/Forge/releases/new?tag=v%VER%"
+echo.
+echo Drag _zip_versions\Forge-%VER%.zip onto the release page, paste the notes, and publish.
+pause
+exit /b 0
