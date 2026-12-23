@@ -2,11 +2,11 @@
 
 Local sandbox service for agents and people. HTTP (web page, API, MCP) on port `29409`, SSH on port `29410`. Each sandbox is a Docker container with its own workspace. Forge uses no model.
 
-**Status:** tested with a fake Docker backend only. No sandbox image has been built and no real sandbox has run. The web page is incomplete.
+**Status:** tested with a fake Docker backend only. No sandbox image has been built and no real sandbox has run.
 
 ## API
 
-Callers send `X-Internal-Token`. Create one token per agent on the admin page (`/admin/`).
+Callers send `X-Internal-Token`. Create one token per agent on the web page (`/`).
 
 | Route | Purpose |
 |---|---|
@@ -23,9 +23,9 @@ MCP is at `/mcp` with the tools `tool_forge_create`, `list`, `start`, `stop`, `d
 ## Setup
 
 1. Start the service: `run.bat` option 1, or `docker compose up -d --build`.
-2. Open `http://localhost:29409/admin/` and set the password with the setup code from the log.
-3. Press **Download** on the admin page. This builds the sandbox image.
-4. Create a token for each agent on the admin page.
+2. Open `http://localhost:29409/` and set the password with the setup code from the log.
+3. Press **Build** in **Settings**. This builds the sandbox image.
+4. Create a token for each agent in **Tokens**.
 5. Register the agent (not yet tried with a live agent).
 
 Claude Code:
@@ -54,7 +54,7 @@ Citadel can connect to `/mcp` with its own token. Not yet tried.
 
 ## SSH
 
-The user name is the sandbox name. Only public keys work. Add a key with the admin API (the web page cannot add one yet):
+The user name is the sandbox name. Only public keys work. Add a key in **SSH keys** on the web page, or with the admin API:
 
 ```bash
 curl -X POST http://localhost:29409/forge/admin/keys -H "X-Admin-Password: <password>" -d '{"name":"laptop","public_key":"ssh-ed25519 AAAA...","owner":"admin"}'
@@ -68,11 +68,11 @@ Shell, commands, SFTP and local port forwarding to the sandbox work. `owner` is 
 
 ## Admin page
 
-`/admin/` holds the password, caller tokens, settings and the image build. `/` lists sandboxes and SSH keys. See [the web page guide](docs/guide-web-ui.md).
+`/` holds sandboxes, SSH keys, caller tokens, settings and the image build. `/admin/` leads there. See [the web page guide](docs/guide-web-ui.md).
 
 ## Settings and environment
 
-| Setting (admin page) | Default |
+| Setting (web page) | Default |
 |---|---|
 | Allowed mount folders | empty (mounts off) |
 | Maximum sandboxes | 10 |
@@ -101,9 +101,9 @@ uv run --extra service python -m pytest tests -q
 
 `tests/test_jobs.py` runs on Linux only.
 
-## Try it from the admin page
+## Try it from the web page
 
-The shared admin page has no playground for Forge. Call `GET /health`, then create a sandbox with a token.
+The web page has no playground. Call `GET /health`, then create a sandbox with a token.
 
 ## Documentation
 

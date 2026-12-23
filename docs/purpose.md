@@ -8,7 +8,7 @@
 |---|---|
 | Input | Commands, files or a ZIP archive, for a named sandbox. SSH sessions. |
 | Output | Command output and exit code, files, ZIP archives, and web pages served from inside a sandbox. |
-| Needs | Docker. No model. The sandbox image is built once from the admin page. |
+| Needs | Docker. No model. The sandbox image is built once from the web page. |
 | Runs on | CPU. |
 
 **Use for:** running agent or project code away from the rest of your PC.

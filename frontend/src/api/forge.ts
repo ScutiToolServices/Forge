@@ -1,0 +1,64 @@
+import type { Api, Health, Sandbox, Setting, SshKey, Token } from './api'
+import { HttpClient } from './http'
+import type { RequestOptions } from './http'
+
+/** The admin API. The password lives only here, in memory, and goes with every request. */
+export function forgeApi(onSessionEnd: () => void): Api {
+  let password = ''
+  let session = new AbortController()
+  const http = new HttpClient({
+    // Relative to the page, so it works below a proxy path.
+    base: '',
+    headers: (): Record<string, string> => password ? { 'X-Admin-Password': password } : {},
+    onSessionEnd() {
+      if (!password) return
+      end()
+      onSessionEnd()
+    },
+  })
+
+  function end() {
+    password = ''
+    session.abort()
+    session = new AbortController()
+  }
+  /** Signing out also stops what still runs. */
+  const send = <T = void>(path: string, options: RequestOptions = {}) => http.request<T>(path, { ...options, signal: session.signal })
+  const sandbox = (name: string) => `forge/admin/sandboxes/${encodeURIComponent(name)}`
+
+  async function signIn(candidate: string) {
+    password = candidate
+    try {
+      await send('admin/settings', { signIn: true })
+    } catch (error) {
+      password = ''
+      throw error
+    }
+  }
+
+  return {
+    signedIn: async () => password !== '',
+    needsSetup: async () => (await send<{ needs_setup: boolean }>('admin/state')).needs_setup,
+    async setUp(code, candidate) {
+      await send('admin/setup', { method: 'POST', body: { code, password: candidate }, signIn: true })
+      await signIn(candidate)
+    },
+    signIn,
+    signOut: async () => end(),
+    listSandboxes: async () => (await send<{ sandboxes: Sandbox[] }>('forge/admin/sandboxes')).sandboxes,
+    createSandbox: (fields) => send<Sandbox>('forge/admin/sandboxes', { method: 'POST', body: fields, slow: true }),
+    startSandbox: (name) => send(`${sandbox(name)}/start`, { method: 'POST', slow: true }),
+    stopSandbox: (name) => send(`${sandbox(name)}/stop`, { method: 'POST', slow: true }),
+    deleteSandbox: (name) => send(sandbox(name), { method: 'DELETE', slow: true }),
+    listKeys: async () => (await send<{ keys: SshKey[] }>('forge/admin/keys')).keys,
+    addKey: (fields) => send<SshKey>('forge/admin/keys', { method: 'POST', body: fields }),
+    deleteKey: (id) => send(`forge/admin/keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    listTokens: async () => (await send<{ tokens: Token[] }>('admin/tokens')).tokens,
+    createToken: (fields) => send<Token & { token: string }>('admin/tokens', { method: 'POST', body: fields }),
+    revokeToken: (id) => send(`admin/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    getSettings: async () => (await send<{ settings: Setting[] }>('admin/settings')).settings,
+    saveSettings: async (values) => (await send<{ settings: Setting[] }>('admin/settings', { method: 'PUT', body: { values } })).settings,
+    getHealth: () => send<Health>('health'),
+    buildImage: () => send('admin/download', { method: 'POST', slow: true }),
+  }
+}

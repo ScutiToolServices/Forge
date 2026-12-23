@@ -26,7 +26,7 @@ def serve(app, *, ssh=None, **options) -> None:
             if not self.started or self.should_exit:
                 return
             host = "127.0.0.1" if self.config.host in ("0.0.0.0", "::") else self.config.host
-            print(f"INFO:     Admin page: http://{host}:{self.config.port}/admin/", flush=True)
+            print(f"INFO:     Admin page: http://{host}:{self.config.port}/", flush=True)
             if ssh is not None:
                 try:
                     self.ssh_acceptor = await serve_ssh(

@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+import { NAV } from '../app.config'
+import { building, buildImage } from '../lib/image'
+import { createAppRouter, sessionEnded } from '../router'
+import { toasts } from '../ui/toast'
+import { forgeApi } from './forge'
+
+const PASSWORD = 'correct horse battery'
+const server = vi.fn<(path: string, options: RequestInit) => { status: number; body: unknown }>()
+const answer = (body: unknown, status = 200) => ({ status, body })
+
+// jsdom has no AbortSignal.any; here the session signal is enough.
+AbortSignal.any ??= ([first]) => first
+
+beforeEach(() => {
+  server.mockImplementation((path, { headers }) => path === 'admin/state' ? answer({ needs_setup: false })
+    : (headers as Record<string, string>)['X-Admin-Password'] === PASSWORD ? answer({}) : answer({ detail: 'Wrong password or setup code.' }, 401))
+  vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
+    const { status, body } = server(path, options)
+    options.signal?.throwIfAborted()
+    return new Response(JSON.stringify(body), { status })
+  })
+})
+afterEach(() => { vi.unstubAllGlobals(); server.mockReset(); toasts.length = 0 })
+
+test('a wrong password keeps the user signed out and does not count as a session that ended', async () => {
+  const ended = vi.fn()
+  const api = forgeApi(ended)
+  await expect(api.signIn('wrong')).rejects.toThrow('Wrong password or setup code.')
+  expect(await api.signedIn()).toBe(false)
+  expect(ended).not.toHaveBeenCalled()
+  await api.signIn(PASSWORD)
+  expect(await api.signedIn()).toBe(true)
+})
+
+test('errors of both admin APIs are readable', async () => {
+  const api = forgeApi(() => {})
+  await api.signIn(PASSWORD)
+  server.mockReturnValueOnce(answer({ error: 'sandbox not found' }, 404))
+  await expect(api.startSandbox('box')).rejects.toThrow('sandbox not found')
+  expect(server.mock.lastCall![0]).toBe('forge/admin/sandboxes/box/start')
+  server.mockReturnValueOnce(answer({ detail: 'Unknown setting.' }, 422))
+  await expect(api.saveSettings({ x: 1 })).rejects.toThrow('Unknown setting.')
+})
+
+test.each([401, 403])('a password that stopped working (%i) leads to login and back to the same page', async (status) => {
+  const api = forgeApi(() => sessionEnded(router))
+  const router = createAppRouter(api, createMemoryHistory())
+  await router.push('/tokens')
+  expect(router.currentRoute.value.fullPath).toBe('/login?next=/tokens')
+  await api.signIn(PASSWORD)
+  await router.push('/tokens')
+  expect(router.currentRoute.value.path).toBe('/tokens')
+  server.mockReturnValueOnce(answer({ error: 'Admin setup is required' }, status))
+  await expect(api.listSandboxes()).rejects.toThrow('setup is required')
+  await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/login?next=/tokens'))
+  expect(await api.signedIn()).toBe(false)
+})
+
+test('a failed image build says so in words about the image', async () => {
+  const api = forgeApi(() => {})
+  await api.signIn(PASSWORD)
+  server.mockReturnValueOnce(answer({ ok: false, message: 'Could not download the built-in model.' }, 503))
+  await expect(buildImage(api)).rejects.toThrow()
+  expect(toasts[0]).toMatchObject({ tone: 'error', text: expect.stringContaining('sandbox image could not be built') })
+  expect(building.value).toBe(false)
+})
+
+test('every navigation item has a page', () => {
+  const router = createAppRouter(forgeApi(() => {}), createMemoryHistory())
+  for (const { to } of NAV) expect(router.resolve(to).name, to).not.toBe('not-found')
+})

@@ -1,6 +1,7 @@
 """HTTP, MCP, web proxy and SSH against the fake backend."""
 import asyncio
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -61,6 +62,22 @@ def web_server():
 class ProxyBackend(FakeBackend):
     async def open_stream(self, name, argv, tty=False):
         return TcpStream(*await asyncio.open_connection("127.0.0.1", int(argv[-1])))
+
+
+def test_page_and_its_files(tmp_path):
+    app = build_app(Settings(data_dir=tmp_path), forge=Forge(FakeBackend(), tmp_path))
+    with TestClient(app, base_url="http://localhost") as client:
+        page = client.get("/")
+        assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+        # A stale build names files that are not there: a blank page.
+        files = re.findall(r'(?:src|href)="\./(assets/[^"]+)"', page.text)
+        assert len(files) == 2
+        types = {client.get(f"/{name}").headers["content-type"].split(";")[0] for name in files}
+        assert types == {"text/javascript", "text/css"}
+        for old, target in (("/admin", "./"), ("/admin/", "../")):
+            reply = client.get(old, follow_redirects=False)
+            assert (reply.status_code, reply.headers["location"]) == (307, target)
+        assert client.get("/admin/state").json() == {"needs_setup": True}
 
 
 def test_auth_isolation_mcp_and_proxy(tmp_path, web_server):

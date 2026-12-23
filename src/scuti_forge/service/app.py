@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,10 +12,11 @@ from starlette.applications import Starlette
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette._utils import get_route_path
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.staticfiles import StaticFiles
 
 from scuti_forge import BackendDown, Exists, Forge, ForgeError, Invalid, LimitReached, NotFound
-from scuti_tool_common.admin import Backends, Usage, mount_admin, register
+from scuti_tool_common.admin import Backends, Usage, register
 from scuti_tool_common.admin_auth import AdminAuth
 from scuti_tool_common.middleware import TokenMiddleware
 from scuti_tool_common.runtime import Config
@@ -37,6 +39,8 @@ WEB_CANDIDATES = (
     Path(__file__).resolve().parents[1] / "web",   # packaged scuti_forge/web
 )
 PROBE_TIMEOUT = 4.5
+# Windows can register .js as plain text, which browsers refuse for a module.
+mimetypes.add_type("text/javascript", ".js")
 
 
 def page_path() -> Path | None:
@@ -148,6 +152,15 @@ def build_app(
             return JSONResponse({"error": "web page not found"}, status_code=404)
         return FileResponse(path, headers={"Cache-Control": "no-store"})
 
+    # The one page is at the root. Relative, so it stays below a proxy path.
+    @mcp.custom_route("/admin", methods=["GET"])
+    async def admin_page(request: Request) -> Response:
+        return RedirectResponse("./")
+
+    @mcp.custom_route("/admin/", methods=["GET"])
+    async def admin_folder(request: Request) -> Response:
+        return RedirectResponse("../")
+
     async def status() -> list[dict[str, str]]:
         docker, image = await probe_backend(forge.backend)
         return [
@@ -188,7 +201,8 @@ def build_app(
             await forge.close()
 
     app.router.lifespan_context = lifespan
-    mount_admin(app)
+    if (page := page_path()) is not None and (page.parent / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=page.parent / "assets"))
     app.add_middleware(SharedBodyLimit)
     app.add_middleware(ForgeTokenMiddleware, tokens=tokens, auth=auth)
     app.add_exception_handler(ForgeError, _forge_error)

@@ -41,5 +41,5 @@ Data stays in the `forge_data` volume. Sandboxes are separate containers, so `do
 | Problem | Action |
 |---|---|
 | `Docker is not reachable` | Start Docker Desktop |
-| `Sandbox image is not built` | Press **Download** on `/admin/` |
+| `Sandbox image is not built` | Press **Build** in **Settings** on the web page |
 | Forgotten password | `run.bat`, option 4, then **The Docker service** |
