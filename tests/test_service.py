@@ -66,6 +66,24 @@ class ProxyBackend(FakeBackend):
         return TcpStream(*await asyncio.open_connection("127.0.0.1", int(argv[-1])))
 
 
+def test_sharing_opens_and_closes_a_sandbox(tmp_path):
+    auth, tokens = AdminAuth(tmp_path), TokenStore(tmp_path / "tokens.json", "fg_")
+    assert auth.setup(auth.reset_password(), PASSWORD)
+    friend, other = tokens.create("friend"), tokens.create("other")
+    app = build_app(Settings(data_dir=tmp_path), forge=Forge(FakeBackend(), tmp_path))
+    with TestClient(app, base_url="http://localhost") as client:
+        admin = {"X-Admin-Password": PASSWORD}
+        assert client.post("/forge/admin/sandboxes", headers=admin, json={"name": "box", "owner": "admin"}).status_code == 200
+
+        def reach(token):
+            return client.get("/api/sandboxes/box", headers={"X-Internal-Token": token["token"]}).status_code
+
+        assert reach(friend) == 404
+        for grants, expected in (([friend["id"]], 200), ([], 404)):
+            assert client.patch("/forge/admin/sandboxes/box", headers=admin, json={"grants": grants}).status_code == 200
+            assert (reach(friend), reach(other)) == (expected, 404)
+
+
 def test_health_follows_the_image_build(tmp_path):
     release = threading.Event()
 
@@ -214,6 +232,12 @@ async def test_ssh_gateway(tmp_path):
         for user, key in (("locked", mine), ("box", stranger), ("missing", mine)):
             with pytest.raises(asyncssh.PermissionDenied):
                 await connect(user, key)
+        await forge.update("locked", grants=(token["id"],))
+        async with connect("locked"):
+            pass
+        await forge.update("locked", grants=())
+        with pytest.raises(asyncssh.PermissionDenied):
+            await connect("locked")
         tokens.revoke(token["id"])
         with pytest.raises(asyncssh.PermissionDenied):
             await connect()
