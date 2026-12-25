@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Codex app can connect to a sandbox: SSH sessions now set `SHELL`, which the app requires.
 - The connect steps of a sandbox and the README tell how to run Codex in it, from the Codex app or a terminal. One command on your PC sets it up.
 - Forge makes the mounted folder on the server when it creates a sandbox, with the right owner. The page fills in the folder from the name. A folder that already has files keeps its owner.
 - New sandboxes, SSH keys and tokens come with steps for the other device and the server, with commands to copy. **Connect** on a sandbox and the terminal icon on a token show them again.

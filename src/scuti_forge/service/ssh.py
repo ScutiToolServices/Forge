@@ -19,6 +19,8 @@ from scuti_forge.types import NAME_RE
 from .access import KeyStore, can_use
 
 HOST_KEY_FILE = "ssh_host_key"
+# sshd sets SHELL and docker exec does not; the Codex app refuses a host without it.
+LOGIN_ENV = ["/usr/bin/env", "SHELL=/bin/bash"]
 QUEUE_HIGH_WATER = 1024 * 1024
 QUEUE_LOW_WATER = 256 * 1024
 
@@ -399,10 +401,10 @@ class _Session(_Bridge, asyncssh.SSHServerSession):
 
     async def _serve(self) -> None:
         if self._kind == "shell":
-            argv = ["bash", "-l"]
+            argv = [*LOGIN_ENV, "bash", "-l"]
             tty = self._pty
         elif self._kind == "exec":
-            argv = ["/bin/sh", "-c", self._command or ""]
+            argv = [*LOGIN_ENV, "/bin/sh", "-c", self._command or ""]
             tty = self._pty
         elif self._kind == "sftp":
             argv = ["/bin/sh", "-c", "exec /usr/lib/openssh/sftp-server 2>/dev/null"]
