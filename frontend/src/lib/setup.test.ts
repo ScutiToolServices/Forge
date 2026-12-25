@@ -21,7 +21,7 @@ test('the steps warn about what stops the work', () => {
   expect(code(connectSteps(place, box))).toContain('HostName server.local')
   expect(JSON.stringify(connectSteps(place, box))).not.toContain('idle minutes')
   expect(JSON.stringify(connectSteps(place, box))).toContain('same folder as /data/box')
-  expect(code(connectSteps(place, box))).toContain('codex login --device-auth')
+  expect(code(connectSteps(place, box))).toMatch(/^ssh -t forge-box "test -d \/home\/agent && [^"$`]*codex login --device-auth"$/m)
   expect(JSON.stringify(connectSteps(place, { ...box, network: false }))).toContain('Codex cannot run in it')
   expect(JSON.stringify(connectSteps(place, { ...box, idle_minutes: 30, network: false }))).toMatch(/no network.*30 idle minutes/)
   expect(code(tokenSteps(place, 'fg_x'))).toContain('/mcp --header "X-Internal-Token: fg_x"')

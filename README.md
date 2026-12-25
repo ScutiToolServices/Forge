@@ -83,10 +83,10 @@ To see the files on the server, mount a folder when you create the sandbox. Forg
 The Codex app can run Codex inside a sandbox over SSH. The sandbox needs network.
 
 1. Do steps 1 to 3 of [Claude Code chats in a sandbox](#claude-code-chats-in-a-sandbox).
-2. Connect with `ssh forge-<name>` and paste this line. It installs Codex and shows a link and a code to sign in. If ChatGPT refuses the code, allow device code login in its security settings.
+2. Run this on your PC. It installs Codex in the sandbox and shows a link and a code to sign in. If ChatGPT refuses the code, allow device code login in its security settings.
 
    ```bash
-   curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && { [ -e ~/.codex/config.toml ] || echo 'sandbox_mode = "danger-full-access"' > ~/.codex/config.toml; } && ~/.local/bin/codex login --device-auth
+   ssh -t forge-<name> "test -d /home/agent && curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && { test -e ~/.codex/config.toml || printf 'sandbox_mode = \042danger-full-access\042\n' > ~/.codex/config.toml; } && ~/.local/bin/codex login --device-auth"
    ```
 
 3. In the Codex app open **Settings**, then **Connections**, add or turn on `forge-<name>` and choose `/workspace` or a project below it. Without the app, run `codex` in the sandbox.

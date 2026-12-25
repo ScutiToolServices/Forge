@@ -1,7 +1,7 @@
 /** One thing to do outside this page. */
 export interface SetupStep {
   title: string
-  where: 'On the other device' | 'On the Forge server' | 'In the sandbox' | 'In Forge'
+  where: 'On the other device' | 'On the Forge server' | 'In Forge'
   text: string
   code?: string
   /** What to expect, or what to do when it fails. */
@@ -45,7 +45,8 @@ export function folderSteps(folder: string): SetupStep[] {
   return steps
 }
 
-const CODEX_SETUP = `curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && { [ -e ~/.codex/config.toml ] || echo 'sandbox_mode = "danger-full-access"' > ~/.codex/config.toml; } && ~/.local/bin/codex login --device-auth`
+// Runs through ssh from any shell, so no $ and no double quotes. /home/agent exists only in a sandbox.
+const CODEX_SETUP = `test -d /home/agent && curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && { test -e ~/.codex/config.toml || printf 'sandbox_mode = \\042danger-full-access\\042\\n' > ~/.codex/config.toml; } && ~/.local/bin/codex login --device-auth`
 
 export function keySteps({ host }: Address): SetupStep[] {
   return [
@@ -108,9 +109,9 @@ export function connectSteps({ host }: Address, sandbox: { name: string; idle_mi
         : 'This sandbox has no network, so Claude Code cannot run in it. Create one with network for this.',
     },
     {
-      title: 'Set up Codex in it', where: 'In the sandbox',
-      text: `Only for Codex. Connect with ssh ${alias}, then paste this line. It installs Codex and shows a link and a code to sign in.`,
-      code: CODEX_SETUP,
+      title: 'Set up Codex in it', where: 'On the other device',
+      text: 'Only for Codex. This installs Codex in the sandbox and shows a link and a code to sign in.',
+      code: `ssh -t ${alias} "${CODEX_SETUP}"`,
       note: sandbox.network
         ? 'If ChatGPT refuses the code, allow device code login in its security settings. The command sandbox of Codex cannot run inside Forge, so the line turns it off: Codex can then use all files and the network of this sandbox. It stays signed in there, so do not share this sandbox.'
         : 'This sandbox has no network, so Codex cannot run in it. Create one with network for this.',
