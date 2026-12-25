@@ -1,0 +1,44 @@
+[project]
+name = "scuti-forge"
+version = "0.1.0"
+description = "Local sandbox tool service: create, run and manage isolated sandboxes"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "aiodocker",
+]
+
+[project.optional-dependencies]
+service = [
+    "scuti-tool-common @ https://github.com/ScutiToolServices/ToolCommon/archive/f6699db8c43ebc1d14715418288cad792b5b1f7e.tar.gz",
+    "starlette",
+    "uvicorn==0.49.0",
+    "mcp==1.28.0",
+    "pydantic==2.13.4",
+    "asyncssh",
+    "h11",
+    "wsproto",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build]
+artifacts = ["src/scuti_forge/image/**"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scuti_forge"]
+
+[project.scripts]
+forge = "scuti_forge.service.run:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]

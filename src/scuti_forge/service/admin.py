@@ -1,0 +1,146 @@
+"""Admin API under /forge/admin, guarded by X-Admin-Password."""
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Callable
+
+from mcp.server.fastmcp import FastMCP
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+from scuti_forge import Forge, Invalid, NotFound
+from scuti_tool_common.admin_auth import AdminAuth, AttemptGate, AuthError
+
+from .access import KeyStore, can_use
+from .api import MAX_UPLOAD_BYTES, get_accessible, parse_create, read_body, read_json, sandbox_dict
+from .config import apply_settings
+from .webkeys import WebKeys, web_url
+
+
+def register_admin(
+    mcp: FastMCP,
+    *,
+    forge: Forge,
+    keys: KeyStore,
+    web_keys: WebKeys,
+    settings: Any,
+    auth: AdminAuth,
+) -> None:
+    password_gate = AttemptGate()
+
+    async def denied(request: Request) -> Response | None:
+        if await asyncio.to_thread(auth.needs_setup):
+            return JSONResponse({"error": "Admin setup is required"}, status_code=403)
+        given = request.headers.get("x-admin-password", "")
+        if not given:
+            return JSONResponse({"error": "Admin sign-in required."}, status_code=401)
+        try:
+            await password_gate.check(lambda: auth.check_password(given))
+        except AuthError as error:
+            return JSONResponse({"error": str(error)}, status_code=error.status)
+        return None
+
+    def route(path: str, methods: list[str]):
+        def decorator(handler: Callable[[Request], Any]):
+            async def guarded(request: Request) -> Response:
+                if (refused := await denied(request)) is not None:
+                    return refused
+                return await handler(request)
+
+            guarded.__name__ = handler.__name__
+            mcp.custom_route(path, methods=methods)(guarded)
+            return handler
+
+        return decorator
+
+    @route("/forge/admin/sandboxes", ["GET", "POST"])
+    async def admin_sandboxes(request: Request) -> Response:
+        if request.method == "GET":
+            items = [sandbox for sandbox in await forge.list() if can_use("admin", sandbox)]
+            return JSONResponse({"sandboxes": [sandbox_dict(sandbox) for sandbox in items]})
+        data = await read_json(request)
+        args = parse_create(data, settings, admin=True)
+        apply_settings(forge, settings)
+        sandbox = await forge.create(**args)
+        return JSONResponse(sandbox_dict(sandbox))
+
+    @route("/forge/admin/sandboxes/{name}", ["PATCH", "DELETE"])
+    async def admin_sandbox(request: Request) -> Response:
+        name = request.path_params["name"]
+        await get_accessible(forge, "admin", name)
+        if request.method == "DELETE":
+            await forge.delete(name)
+            return JSONResponse({"ok": True})
+        data = await read_json(request)
+        kwargs: dict[str, Any] = {}
+        if "idle_minutes" in data:
+            kwargs["idle_minutes"] = data["idle_minutes"]
+        if "owner" in data:
+            kwargs["owner"] = data["owner"]
+        if "grants" in data:
+            grants = data["grants"]
+            if not isinstance(grants, list) or not all(isinstance(grant, str) for grant in grants):
+                raise Invalid("invalid grants")
+            kwargs["grants"] = tuple(grants)
+        updated = await forge.update(name, **kwargs)
+        return JSONResponse(sandbox_dict(updated))
+
+    @route("/forge/admin/sandboxes/{name}/start", ["POST"])
+    async def admin_start(request: Request) -> Response:
+        name = request.path_params["name"]
+        await get_accessible(forge, "admin", name)
+        await forge.start(name)
+        return JSONResponse({"ok": True})
+
+    @route("/forge/admin/sandboxes/{name}/stop", ["POST"])
+    async def admin_stop(request: Request) -> Response:
+        name = request.path_params["name"]
+        await get_accessible(forge, "admin", name)
+        await forge.stop(name)
+        return JSONResponse({"ok": True})
+
+    @route("/forge/admin/sandboxes/{name}/open", ["POST"])
+    async def admin_open(request: Request) -> Response:
+        name = request.path_params["name"]
+        await get_accessible(forge, "admin", name)
+        data = await read_json(request)
+        port = data.get("port")
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise Invalid("invalid port")
+        key = web_keys.make(name, port)
+        return JSONResponse({"url": web_url(name, port, settings.public_port, key)})
+
+    @route("/forge/admin/sandboxes/{name}/upload", ["POST"])
+    async def admin_upload(request: Request) -> Response:
+        name = request.path_params["name"]
+        await get_accessible(forge, "admin", name)
+        data = await read_body(request, MAX_UPLOAD_BYTES)
+        dest = request.query_params.get("dest") or "."
+        files = await forge.upload_zip(name, data, dest)
+        return JSONResponse({"files": files})
+
+    @route("/forge/admin/sandboxes/{name}/download", ["GET"])
+    async def admin_download(request: Request) -> Response:
+        name = request.path_params["name"]
+        await get_accessible(forge, "admin", name)
+        path = request.query_params.get("path") or "."
+        data = await forge.download_zip(name, path)
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{name}.zip"'},
+        )
+
+    @route("/forge/admin/keys", ["GET", "POST"])
+    async def admin_keys(request: Request) -> Response:
+        if request.method == "GET":
+            return JSONResponse({"keys": await keys.list()})
+        data = await read_json(request)
+        key = await keys.add(data.get("name"), data.get("public_key"), data.get("owner"))
+        return JSONResponse(key)
+
+    @route("/forge/admin/keys/{key_id}", ["DELETE"])
+    async def admin_key(request: Request) -> Response:
+        if not await keys.delete(request.path_params["key_id"]):
+            raise NotFound("key not found")
+        return JSONResponse({"ok": True})
