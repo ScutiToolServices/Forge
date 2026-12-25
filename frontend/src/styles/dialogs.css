@@ -15,6 +15,15 @@ dialog:is([data-size], [data-side])[open], dialog:is([data-size], [data-side]) >
 dialog:is([data-size], [data-side]) > form { flex: 1; }
 dialog:is([data-size], [data-side]) .dialog-body { flex: 1; display: grid; align-content: start; gap: 16px; min-height: 0; margin-inline-end: calc(-1 * var(--sb)); overflow-y: auto; scrollbar-gutter: stable; }
 
+/* A form beside what to do on another device; below 768px the steps are under the form. Each part scrolls by itself, so the form stays in view. */
+dialog[data-size] .dialog-body.with-guide { grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr)); align-content: stretch; gap: 16px calc(32px - var(--sb)); overflow: hidden; scrollbar-gutter: auto; }
+.with-guide > * { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.guide-fields + .dialog-body { margin-top: 16px; }
+.guide-fields, .guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0; }
+.guide :is(h3, p, ul) { margin: 0; }
+.guide ul { display: grid; gap: 6px; padding-inline-start: 20px; }
+@media (max-width: 767px) { dialog[data-size] .dialog-body.with-guide { grid-template: fit-content(55%) minmax(0, 1fr) / minmax(0, 1fr); } .guide { padding-top: 12px; border-top: 1px solid var(--edge); } }
+
 /* Drawer: data-side left, right or bottom. Same parts inside as a sized dialog. */
 dialog[data-side] { inset: 0 auto 0 0; width: min(400px, 100vw - 56px); height: var(--view-height); max-height: none; margin: 0; padding-inline-end: 16px; border-width: 0 1px 0 0; border-radius: 0; overflow: hidden; scrollbar-gutter: auto; --from: translateX(-100%); }
 dialog[data-side=right] { inset: 0 0 0 auto; border-width: 0 0 0 1px; --from: translateX(100%); }

@@ -76,7 +76,7 @@ The app can run Claude Code inside a sandbox, so its file tools work there and t
 
 The app installs Claude Code in the sandbox's home folder and signs it in there. Do not share that sandbox with other tokens. A stop keeps this folder, a delete does not.
 
-To see the files on the server, mount a folder when you create the sandbox. User id `1000` must be able to write to it. A mounted folder stays when the sandbox is deleted.
+To see the files on the server, mount a folder when you create the sandbox. Forge makes it if it is missing. A folder that already has files keeps its owner, so user id `1000` must be able to write to it. A mounted folder stays when the sandbox is deleted.
 
 ### Claude Code chats in a sandbox
 

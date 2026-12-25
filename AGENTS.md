@@ -22,7 +22,7 @@ The web page, in `frontend/` (pnpm only): `pnpm dev` (port 29918, needs the serv
 - The web page has the look and the parts of `Templates/ConsoleTemplate`; its `AGENTS.md` holds the UI rules. Exception: the darkest background is `#0f0f0f`. Relative URLs only.
 - `web/` is build output kept in git, because the image and the release copy it without Node. Never edit it; run `pnpm build` after a change in `frontend/` and commit both.
 - The admin password stays in page memory (`frontend/src/api/forge.ts`), never in browser storage. Text from a sandbox is shown as text only, never with `v-html`.
-- A sandbox never gets the Docker socket, extra capabilities or a published port.
+- A sandbox (not the short-lived folder helper) never gets the Docker socket, extra capabilities or a published port.
 
 ## Dependencies (`pyproject.toml`)
 
@@ -108,7 +108,7 @@ class Backend(Protocol):
 `docker_backend.py`: `DockerBackend(url: str | None = None)` implements `Backend` with `aiodocker`.
 
 - Container `forge-sb-<name>`, volume `forge-ws-<name>` at `/workspace`, label `scuti.forge=1`.
-- A mounted sandbox binds `sandbox.mount` at `/workspace` and has no volume.
+- A mounted sandbox binds `sandbox.mount` at `/workspace` and has no volume. `create` first makes a missing folder and gives a new or empty one to user 1000, in a helper container that has only `CHOWN` and no network. A folder with files keeps its owner.
 - Network on: one shared bridge `forge-sandboxes` with inter-container communication off. Network off: `none`.
 - User `1000:1000`, `CapDrop: ALL`, `no-new-privileges`, CPU, memory and PIDs limits, `Init`, command `sleep infinity`.
 - Image `scuti-forge-sandbox:<package version>`, built from `src/scuti_forge/image/Dockerfile`.

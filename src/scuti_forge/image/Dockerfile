@@ -31,6 +31,7 @@ RUN apt-get update \
     && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/agent --shell /bin/bash agent \
     && cp -r /etc/skel/. /home/agent/ \
     && mkdir -p /workspace \
+    && ln -s /workspace /home/agent/workspace \
     && chown -R 1000:1000 /home/agent /workspace
 
 USER agent

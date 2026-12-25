@@ -136,3 +136,45 @@ def test_container_is_contained():
     assert host["NetworkMode"] == "none"
     assert [mount["Source"] for mount in host["Mounts"]] == ["forge-ws-box"]
     assert not {"Binds", "PortBindings", "CapAdd"} & set(host)
+
+
+class FakeHelper:
+    def __init__(self, calls):
+        self.calls = calls
+
+    async def start(self):
+        self.calls.append("start")
+
+    async def wait(self):
+        self.calls.append("wait")
+
+    async def delete(self, force=False):
+        self.calls.append("delete")
+
+
+async def test_mounted_folder_is_made_before_the_sandbox(monkeypatch):
+    calls, configs = [], []
+
+    class Containers:
+        async def create(self, config, name=None):
+            configs.append(config)
+            calls.append(name or "helper")
+            return FakeHelper(calls)
+
+    class Client:
+        containers = Containers()
+
+    async def ready(*_):
+        return True
+
+    async def client(*_):
+        return Client()
+
+    monkeypatch.setattr(DockerBackend, "_get_client", client)
+    monkeypatch.setattr(DockerBackend, "_image_exists", ready)
+    await DockerBackend().create(Sandbox("box", "admin", 0, network=False, mount="/data/box"))
+    assert calls == ["helper", "start", "wait", "delete", "forge-sb-box"]
+    helper = configs[0]["HostConfig"]
+    assert (helper["CapDrop"], helper["CapAdd"], helper["NetworkMode"]) == (["ALL"], ["CHOWN"], "none")
+    assert helper["Mounts"][0]["Source"] == "/data/box" and helper["Mounts"][0]["BindOptions"]["CreateMountpoint"]
+    assert "CapAdd" not in configs[1]["HostConfig"]

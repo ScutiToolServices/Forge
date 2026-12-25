@@ -12,6 +12,7 @@ import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import Icon from '../ui/Icon.vue'
 import { toast } from '../ui/toast'
 import { press } from '../ui/usePress'
+import ConnectDialog from './ConnectDialog.vue'
 import FilesDialog from './FilesDialog.vue'
 import PortDialog from './PortDialog.vue'
 import ShareDialog from './ShareDialog.vue'
@@ -25,6 +26,7 @@ const working = ref(false)
 const deleting = ref(false)
 const sharing = ref(false)
 const opening = ref(false)
+const connecting = ref(false)
 const moving = ref(false)
 const upload = ref(false)
 const state = computed(() => STATES[props.sandbox.state])
@@ -82,7 +84,13 @@ async function remove() {
     </dl>
     <ul class="list-group">
       <li>
-        <span class="grow about"><strong>Files</strong><span class="small muted">{{ sandbox.mount ?? 'In its own storage' }}</span></span>
+        <span class="grow about"><strong>Connect</strong><span class="small muted">Steps for SSH and the Claude desktop app on another device</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="How to connect" title="How to connect" @click="connecting = true"><Icon name="terminal" /></button>
+        </div>
+      </li>
+      <li>
+        <span class="grow about"><strong>Files</strong><span class="small muted">{{ sandbox.mount ? `${sandbox.mount} on the server` : 'In its own storage' }}, /workspace in the sandbox</span></span>
         <div class="tools">
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Upload a ZIP file" title="Upload a ZIP file" @click="files(true)"><Icon name="upload" /></button>
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Download as ZIP" title="Download as ZIP" @click="files(false)"><Icon name="download" /></button>
@@ -102,6 +110,7 @@ async function remove() {
       </li>
     </ul>
   </div>
+  <ConnectDialog v-model:open="connecting" :sandbox="sandbox" />
   <FilesDialog v-model:open="moving" :sandbox="sandbox" :upload="upload" />
   <ShareDialog v-model:open="sharing" :sandbox="sandbox" />
   <PortDialog v-model:open="opening" :sandbox="sandbox" />

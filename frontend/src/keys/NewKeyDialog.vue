@@ -4,13 +4,16 @@ import { useApi } from '../api/api'
 import { refresh } from '../lib/data'
 import { errorText } from '../lib/format'
 import { useOwners } from '../lib/owners'
+import { forgeAddress, keySteps } from '../lib/setup'
 import AppDialog from '../ui/AppDialog.vue'
 import SelectMenu from '../ui/SelectMenu.vue'
+import SetupSteps from '../ui/SetupSteps.vue'
 import { press } from '../ui/usePress'
 
 const open = defineModel<boolean>('open', { required: true })
 const api = useApi()
 const { options } = useOwners()
+const steps = keySteps(forgeAddress(location))
 const id = useId()
 const form = reactive({ name: '', public_key: '', owner: 'admin' })
 const errors = reactive({ name: '', key: '', server: '' })
@@ -45,9 +48,11 @@ async function add() {
 </script>
 
 <template>
-  <AppDialog v-model:open="open" :labelledby="`${id}-title`" :dismissible="!busy">
+  <AppDialog v-model:open="open" :labelledby="`${id}-title`" :dismissible="!busy" data-size="large">
     <form novalidate @submit.prevent="add">
       <h2 :id="`${id}-title`">New SSH key</h2>
+      <div class="dialog-body with-guide">
+      <div class="guide-fields">
       <div class="field">
         <label :for="`${id}-name`">Name</label>
         <input :id="`${id}-name`" v-model="form.name" autofocus autocomplete="off" maxlength="128" placeholder="laptop" :disabled="busy" :aria-invalid="!!errors.name" :aria-describedby="`${id}-name-error`">
@@ -62,6 +67,12 @@ async function add() {
         <span class="label">Owner</span>
         <SelectMenu :value="form.owner" label="Owner" :options="options" :disabled="busy" @update:value="form.owner = $event" />
         <p class="hint">Admin opens every sandbox. A token opens only those that the token may use.</p>
+      </div>
+      </div>
+      <section class="guide" aria-label="Setup on the other device">
+        <h3>On the device that will connect</h3>
+        <SetupSteps :steps="steps" />
+      </section>
       </div>
       <p class="field-error" role="alert">{{ errors.server }}</p>
       <div class="dialog-actions">

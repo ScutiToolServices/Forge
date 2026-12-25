@@ -34,6 +34,9 @@ IMAGE_REPOSITORY = "scuti-forge-sandbox"
 MAX_EXEC_OUTPUT = 10 * 1024 * 1024
 PING_TIMEOUT = 3.0
 STDERR_STREAM = 2
+FOLDER_TIMEOUT = 60.0
+# A folder with files keeps its owner: other programs of the host may need it.
+_OWN_EMPTY_FOLDER = 'files=$(ls -A /folder) && [ -z "$files" ] && chown 1000:1000 /folder; exit 0'
 
 
 def _package_version() -> str:
@@ -372,12 +375,50 @@ class DockerBackend:
             "HostConfig": host_config,
         }
 
+    def _folder_config(self, folder: str) -> dict[str, Any]:
+        return {
+            "Image": self.image,
+            "Cmd": ["/bin/sh", "-c", _OWN_EMPTY_FOLDER],
+            "User": "0:0",
+            "WorkingDir": "/",
+            "HostConfig": {
+                "NetworkMode": "none",
+                "CapDrop": ["ALL"],
+                "CapAdd": ["CHOWN"],
+                "SecurityOpt": ["no-new-privileges:true"],
+                "Mounts": [
+                    {
+                        "Type": "bind",
+                        "Source": _mount_source(folder),
+                        "Target": "/folder",
+                        "BindOptions": {"CreateMountpoint": True},
+                    }
+                ],
+            },
+        }
+
+    async def _prepare_folder(self, client: Docker, folder: str) -> None:
+        """Make a missing host folder and give a new or empty one to the sandbox user."""
+        try:
+            helper = await client.containers.create(self._folder_config(folder))
+            try:
+                await helper.start()
+                await asyncio.wait_for(helper.wait(), FOLDER_TIMEOUT)
+            finally:
+                await helper.delete(force=True)
+        except DockerError as exc:
+            _fail(exc, action="Could not make the folder on the server")
+        except (aiohttp.ClientError, OSError) as exc:  # TimeoutError is an OSError
+            _fail(exc, action="Could not make the folder on the server")
+
     async def create(self, sandbox: Sandbox) -> None:
         client = await self._get_client()
         if not await self._image_exists(client):
             raise NotFound("Sandbox image is not built; build it first")
         if sandbox.network:
             await self._ensure_network(client)
+        if sandbox.mount is not None:
+            await self._prepare_folder(client, sandbox.mount)
         try:
             await client.containers.create(
                 self._container_config(sandbox), name=_container_name(sandbox.name)

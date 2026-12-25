@@ -11,6 +11,7 @@ const emit = defineEmits<{ remove: [] }>()
     <header>
       <span class="initial" aria-hidden="true">{{ [...name][0]?.toUpperCase() }}</span>
       <h3 class="grow" :title="name">{{ name }}</h3>
+      <slot name="tools" />
       <button class="icon-button error" type="button" aria-haspopup="dialog" :aria-label="`${action} ${name}`" :title="action" @click="emit('remove')"><Icon name="trash" /></button>
     </header>
     <dl>
