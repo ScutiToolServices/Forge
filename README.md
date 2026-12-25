@@ -66,6 +66,25 @@ ssh <name>@localhost -p 29410
 
 Shell, commands, SFTP and local port forwarding to the sandbox work. `owner` is `admin` or a token id.
 
+### Claude Code chats in a sandbox
+
+The sandbox image has `tmux`, so a chat on your PC can keep a shell open in a sandbox with `tssh.py` from `scuti-stack`. Each chat gets its own tmux session, `chat-<id>`.
+
+1. On the settings page, set **Default idle stop (minutes)** to 0, then create the sandbox. An idle stop ends every tmux session; files in `/workspace` stay.
+2. Add the sandbox to `~/.ssh/config` on your PC:
+
+   ```
+   Host forge-<name>
+     HostName <server>
+     Port 29410
+     User <name>
+   ```
+
+3. Run `ssh forge-<name>` once yourself and accept the host key.
+4. Tell the chat to work in `forge-<name>`, folder `/workspace`. It runs `python scuti-stack/hooks/ssh_guard/tssh.py forge-<name> run "<cmd>"`.
+
+Chats share `/workspace`. Give each chat its own folder or git worktree when they edit the same project. A sandbox made from an older image has no `tmux`: build the image again on the settings page and create a new sandbox.
+
 ## Admin page
 
 `/` holds sandboxes, SSH keys, caller tokens, settings and the image build. `/admin/` leads there. See [the web page guide](docs/guide-web-ui.md).
