@@ -319,7 +319,7 @@ class _Bridge:
             if self._closed:
                 return
             try:
-                chunk = await stream.read(65536)
+                chunk, is_error = await stream.read_tagged()
             except Exception:
                 if not self._closed:
                     self._fail()
@@ -329,7 +329,10 @@ class _Bridge:
             if self._closed:
                 return
             try:
-                self._chan.write(chunk)
+                if is_error:
+                    self._chan.write_stderr(chunk)
+                else:
+                    self._chan.write(chunk)
             except (OSError, RuntimeError):
                 return
         if self._closed:
@@ -402,7 +405,6 @@ class _Session(_Bridge, asyncssh.SSHServerSession):
             argv = ["/bin/sh", "-c", self._command or ""]
             tty = self._pty
         elif self._kind == "sftp":
-            # The backend merges stderr into stdout; SFTP needs a clean binary stream.
             argv = ["/bin/sh", "-c", "exec /usr/lib/openssh/sftp-server 2>/dev/null"]
             tty = False
         else:

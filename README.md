@@ -66,6 +66,18 @@ ssh <name>@localhost -p 29410
 
 Shell, commands, SFTP and local port forwarding to the sandbox work. `owner` is `admin` or a token id.
 
+### A sandbox in the Claude desktop app
+
+The app can run Claude Code inside a sandbox, so its file tools work there and the files stay in `/workspace`.
+
+1. Do steps 1 to 3 of [Claude Code chats in a sandbox](#claude-code-chats-in-a-sandbox).
+2. In the Code tab, open the environment menu of a new session, choose **Add SSH connection** and enter `forge-<name>`. If the login is refused, set **SSH key** to your private key, such as `~/.ssh/id_ed25519`.
+3. Choose the folder `/workspace` or a project below it.
+
+The app installs Claude Code in the sandbox's home folder and signs it in there. Do not share that sandbox with other tokens. A stop keeps this folder, a delete does not.
+
+To see the files on the server, mount a folder when you create the sandbox. User id `1000` must be able to write to it. A mounted folder stays when the sandbox is deleted.
+
 ### Claude Code chats in a sandbox
 
 The sandbox image has `tmux`, so a chat on your PC can keep a shell open in a sandbox with `tssh.py` from `scuti-stack`. Each chat gets its own tmux session, `chat-<id>`.
@@ -107,7 +119,6 @@ Start-up values are in [the Docker guide](docs/guide-docker-same-device.md#setti
 - With network on, sandbox code can reach your LAN and services on your PC.
 - A token cannot exceed the default limits, mount folders or see other tokens' sandboxes.
 - Web app links (`http://p<port>-<name>.localhost:29409/`) work only in a browser on the same PC and expire after one hour.
-- Over SSH, standard error arrives mixed into standard output.
 - A command that Forge itself times out keeps running inside the sandbox.
 - Run directly on Windows, input to an SSH command does not close (`ssh box "cat > file"` waits).
 - ZIP upload skips `.env` files, `.secrets`, `secrets`, `node_modules` and `.venv`. Limit 200 MB.

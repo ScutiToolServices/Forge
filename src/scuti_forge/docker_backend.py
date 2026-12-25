@@ -33,6 +33,7 @@ SANDBOX_LABEL = "scuti.forge"
 IMAGE_REPOSITORY = "scuti-forge-sandbox"
 MAX_EXEC_OUTPUT = 10 * 1024 * 1024
 PING_TIMEOUT = 3.0
+STDERR_STREAM = 2
 
 
 def _package_version() -> str:
@@ -147,7 +148,15 @@ class _DockerStream:
     async def read(self, size: int = 65536) -> bytes:
         if size <= 0 or self._closed:
             return b""
-        while not self._buffer and not self._eof:
+        if not self._buffer:
+            data, _ = await self.read_tagged()
+            self._buffer.extend(data)
+        chunk = bytes(self._buffer[:size])
+        del self._buffer[:size]
+        return chunk
+
+    async def read_tagged(self) -> tuple[bytes, bool]:
+        while not self._closed and not self._eof:
             try:
                 message = await self._inner.read_out()
             except (DockerError, aiohttp.ClientError, OSError) as exc:
@@ -156,14 +165,9 @@ class _DockerStream:
                 raise ForgeError("Sandbox stream failed") from None
             if message is None:
                 self._eof = True
-                break
-            if message.data:
-                self._buffer.extend(message.data)
-        if not self._buffer:
-            return b""
-        chunk = bytes(self._buffer[:size])
-        del self._buffer[:size]
-        return chunk
+            elif message.data:
+                return bytes(message.data), message.stream == STDERR_STREAM
+        return b"", False
 
     async def write(self, data: bytes) -> None:
         if not data:

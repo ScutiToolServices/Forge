@@ -16,6 +16,7 @@ RUN apt-get update \
         git \
         gnupg \
         openssh-sftp-server \
+        procps \
         ripgrep \
         socat \
         tmux \
@@ -28,10 +29,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 agent \
     && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/agent --shell /bin/bash agent \
+    && cp -r /etc/skel/. /home/agent/ \
     && mkdir -p /workspace \
-    && chown 1000:1000 /workspace
+    && chown -R 1000:1000 /home/agent /workspace
 
 USER agent
+ENV USER=agent
 WORKDIR /workspace
 
 CMD ["sleep", "infinity"]

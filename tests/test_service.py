@@ -182,10 +182,10 @@ def test_auth_isolation_mcp_and_proxy(tmp_path, web_server):
 
 class ShellStream:
     def __init__(self, argv):
-        self.chunks = [" ".join(argv).encode(), b""]
+        self.chunks = [(" ".join(argv).encode(), False), (b"warning", True)]
 
-    async def read(self, size=65536):
-        return self.chunks.pop(0) if self.chunks else b""
+    async def read_tagged(self):
+        return self.chunks.pop(0) if self.chunks else (b"", False)
 
     async def write(self, data):
         pass
@@ -222,7 +222,7 @@ async def test_ssh_gateway(tmp_path):
     try:
         async with connect() as conn:
             result = await conn.run("uname")
-            assert (result.stdout, result.exit_status) == ("/bin/sh -c uname", 3)
+            assert (result.stdout, result.stderr, result.exit_status) == ("/bin/sh -c uname", "warning", 3)
             sftp = await conn.create_process(subsystem="sftp", encoding=None)
             assert b"sftp-server" in await sftp.stdout.read()
             with pytest.raises(asyncssh.ChannelOpenError):
