@@ -105,6 +105,7 @@ The sandbox image has `tmux`, so a chat on your PC can keep a shell open in a sa
      HostName <server>
      Port 29410
      User <name>
+     IdentityFile ~/.ssh/id_ed25519
    ```
 
 3. Run `ssh forge-<name>` once yourself and accept the host key.

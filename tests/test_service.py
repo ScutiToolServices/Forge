@@ -222,7 +222,7 @@ async def test_ssh_gateway(tmp_path):
     try:
         async with connect() as conn:
             result = await conn.run("uname")
-            assert (result.stdout, result.stderr, result.exit_status) == ("/bin/sh -c uname", "warning", 3)
+            assert (result.stdout, result.stderr, result.exit_status) == ("/usr/bin/env SHELL=/bin/bash /bin/sh -c uname", "warning", 3)
             sftp = await conn.create_process(subsystem="sftp", encoding=None)
             assert b"sftp-server" in await sftp.stdout.read()
             with pytest.raises(asyncssh.ChannelOpenError):
