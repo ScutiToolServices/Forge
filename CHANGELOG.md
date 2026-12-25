@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The connect steps of a sandbox and the README tell how to run Codex in it, from the Codex app or a terminal.
 - Forge makes the mounted folder on the server when it creates a sandbox, with the right owner. The page fills in the folder from the name. A folder that already has files keeps its owner.
 - New sandboxes, SSH keys and tokens come with steps for the other device and the server, with commands to copy. **Connect** on a sandbox and the terminal icon on a token show them again.
 - A sandbox shows both names of its workspace: the folder on the server and `/workspace`. The home folder in a new sandbox has a link to it.

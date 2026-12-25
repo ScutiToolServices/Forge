@@ -78,6 +78,21 @@ The app installs Claude Code in the sandbox's home folder and signs it in there.
 
 To see the files on the server, mount a folder when you create the sandbox. Forge makes it if it is missing. A folder that already has files keeps its owner, so user id `1000` must be able to write to it. A mounted folder stays when the sandbox is deleted.
 
+### A sandbox in Codex
+
+The Codex app can run Codex inside a sandbox over SSH. The sandbox needs network.
+
+1. Do steps 1 to 3 of [Claude Code chats in a sandbox](#claude-code-chats-in-a-sandbox).
+2. Connect with `ssh forge-<name>` and paste this line. It installs Codex and shows a link and a code to sign in. If ChatGPT refuses the code, allow device code login in its security settings.
+
+   ```bash
+   curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && { [ -e ~/.codex/config.toml ] || echo 'sandbox_mode = "danger-full-access"' > ~/.codex/config.toml; } && ~/.local/bin/codex login --device-auth
+   ```
+
+3. In the Codex app open **Settings**, then **Connections**, add or turn on `forge-<name>` and choose `/workspace` or a project below it. Without the app, run `codex` in the sandbox.
+
+Codex's own command sandbox needs user namespaces, which a Forge sandbox does not allow. `sandbox_mode = "danger-full-access"` turns it off, so the Forge sandbox is the only boundary: Codex can use all its files and its network. An existing `config.toml` is not changed; set `sandbox_mode` there yourself. Codex stays signed in in the home folder, so do not share that sandbox.
+
 ### Claude Code chats in a sandbox
 
 The sandbox image has `tmux`, so a chat on your PC can keep a shell open in a sandbox with `tssh.py` from `scuti-stack`. Each chat gets its own tmux session, `chat-<id>`.

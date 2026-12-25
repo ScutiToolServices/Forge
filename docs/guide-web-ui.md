@@ -14,7 +14,7 @@ The list shows every sandbox with its state. Open one to see its owner, limits a
 
 **New sandbox** (plus button) asks for a name, an owner and whether it has network. It can also mount a folder of the Forge server, below one of the allowed mount folders in Settings. The page fills it in from the name; clear it to use Forge's own storage. Forge makes the folder if it is missing, and code in the sandbox can then change the files in it. The limits come from Settings.
 
-After **Create** the page shows how to connect from another device: SSH setup, the Claude desktop app, copying files and `tmux`. **Connect** in the sandbox shows these steps again.
+After **Create** the page shows how to connect from another device: SSH setup, the Claude desktop app, Codex, copying files and `tmux`. **Connect** in the sandbox shows these steps again.
 
 - **Files**: upload a ZIP file, which is unpacked in the workspace, or download the workspace or one folder as ZIP. At most 200 MB. An upload leaves out `.env` files, `node_modules` and `.venv`; a download holds everything. A stopped sandbox starts first.
 - **Shared with**: the tokens that may use the sandbox besides its owner. They can also delete it.
