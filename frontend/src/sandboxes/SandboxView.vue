@@ -84,7 +84,7 @@ async function remove() {
     </dl>
     <ul class="list-group">
       <li>
-        <span class="grow about"><strong>Connect</strong><span class="small muted">Steps for SSH and the Claude desktop app on another device</span></span>
+        <span class="grow about"><strong>Connect</strong><span class="small muted">Steps for SSH, the Claude desktop app and Codex on another device</span></span>
         <div class="tools">
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="How to connect" title="How to connect" @click="connecting = true"><Icon name="terminal" /></button>
         </div>

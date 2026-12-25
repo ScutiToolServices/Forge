@@ -93,7 +93,7 @@ async function create() {
         <p class="muted">Without a folder the files stay in Forge’s own storage, and deleting the sandbox deletes them.</p>
         <SetupSteps :steps="folder" />
         <h3>To connect from another device</h3>
-        <p class="muted">The steps for SSH and the Claude desktop app come after you press Create. You find them again under Connect in the sandbox.</p>
+        <p class="muted">The steps for SSH, the Claude desktop app and Codex come after you press Create. You find them again under Connect in the sandbox.</p>
       </section>
       </div>
       <p class="field-error" role="alert">{{ errors.server }}</p>

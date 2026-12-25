@@ -1,7 +1,7 @@
 /** One thing to do outside this page. */
 export interface SetupStep {
   title: string
-  where: 'On the other device' | 'On the Forge server' | 'In Forge'
+  where: 'On the other device' | 'On the Forge server' | 'In the sandbox' | 'In Forge'
   text: string
   code?: string
   /** What to expect, or what to do when it fails. */
@@ -44,6 +44,8 @@ export function folderSteps(folder: string): SetupStep[] {
   })
   return steps
 }
+
+const CODEX_SETUP = `curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && { [ -e ~/.codex/config.toml ] || echo 'sandbox_mode = "danger-full-access"' > ~/.codex/config.toml; } && ~/.local/bin/codex login --device-auth`
 
 export function keySteps({ host }: Address): SetupStep[] {
   return [
@@ -104,6 +106,19 @@ export function connectSteps({ host }: Address, sandbox: { name: string; idle_mi
       note: sandbox.network
         ? 'If the login is refused, set “SSH key” to ~/.ssh/id_ed25519. The app installs Claude Code in the sandbox and signs it in there, so do not share this sandbox.'
         : 'This sandbox has no network, so Claude Code cannot run in it. Create one with network for this.',
+    },
+    {
+      title: 'Set up Codex in it', where: 'In the sandbox',
+      text: `Only for Codex. Connect with ssh ${alias}, then paste this line. It installs Codex and shows a link and a code to sign in.`,
+      code: CODEX_SETUP,
+      note: sandbox.network
+        ? 'If ChatGPT refuses the code, allow device code login in its security settings. The command sandbox of Codex cannot run inside Forge, so the line turns it off: Codex can then use all files and the network of this sandbox. It stays signed in there, so do not share this sandbox.'
+        : 'This sandbox has no network, so Codex cannot run in it. Create one with network for this.',
+    },
+    {
+      title: 'Use it in the Codex app', where: 'On the other device',
+      text: `Open Settings, then Connections. Add or turn on ${alias}, then choose the folder /workspace, or a project folder in it.`,
+      note: `Without the app, connect with ssh ${alias} and run codex.`,
     },
     {
       title: 'Copy a project into it', where: 'On the other device',
