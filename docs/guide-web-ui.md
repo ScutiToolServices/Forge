@@ -19,6 +19,7 @@ The list shows every sandbox with its state. On a wide screen the button at its 
 After **Create** the page shows how to connect from another device: SSH setup, the Claude desktop app, Codex, copying files and `tmux`. **Connect** in the sandbox shows these steps again.
 
 - **Limits and network**: change the idle stop, CPUs, memory, processes and network. Another network rebuilds the sandbox.
+- **Phone**: use the sandbox from your phone. [How it works](../README.md#a-sandbox-on-your-phone).
 - **Files**: upload a ZIP file, which is unpacked in the workspace, or download the workspace or one folder as ZIP. At most 200 MB. An upload leaves out `.env` files, `node_modules` and `.venv`; a download holds everything. A stopped sandbox starts first.
 - **Shared with**: the tokens that may use the sandbox besides its owner. They cannot delete it.
 - **Web app**: opens a port of the sandbox. On another device the page gives an SSH command to run first, or a link when **Domain for web app links** is set. A link works for one hour.

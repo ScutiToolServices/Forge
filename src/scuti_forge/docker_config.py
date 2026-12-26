@@ -21,13 +21,20 @@ PUBLIC_DNS = ["1.1.1.1", "9.9.9.9"]
 # A folder with files keeps its owner: other programs of the host may need it.
 OWN_EMPTY_FOLDER = 'files=$(ls -A /folder) && [ -z "$files" ] && chown 1000:1000 /folder; exit 0'
 
-# The gateway is the server itself. It stays usable as next hop.
+# The gateway is the server itself and the next hop. A route would also drop its ARP requests, and with them the
+# network of the sandbox after a quiet minute, so rules refuse what programs can open: TCP, UDP, DCCP, SCTP, UDP-Lite.
 BLOCK_LAN = r"""
 set -eu
 gateway=$(ip -4 route show default | awk '{print $3; exit}')
-for net in 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 "${gateway:?}/32"; do
+for protocol in 6 17 33 132 136; do
+  rule=$((100 + protocol))
+  ip rule add pref "$rule" to "${gateway:?}/32" ipproto "$protocol" unreachable 2>/dev/null ||
+    ip rule show pref "$rule" | grep -q unreachable
+done
+for net in 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4; do
   ip route replace unreachable "$net"
 done
+ip route del unreachable "$gateway/32" 2>/dev/null || true
 """
 
 # tar answers 1 when a file changed while it was read: the rest is good.

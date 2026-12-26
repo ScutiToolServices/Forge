@@ -15,6 +15,7 @@ from .checks import check_idle_minutes, check_limits, check_name, check_owner
 from .files import SandboxFiles
 from .jobs import SandboxJobs
 from .mounts import check_mount
+from .phone import Phone
 from .runner import Runner
 from .store import Store
 from .types import Exists, Invalid, JobStatus, LimitReached, Limits, NotFound, Sandbox
@@ -49,6 +50,7 @@ class Forge:
         self._files = SandboxFiles(self._runner)
         self._watch = SandboxWatch(self._runner)
         self.upkeep = Upkeep(self._runner, self._lock)
+        self.phone = Phone(self._runner, self._jobs)
         self._reaper_task: asyncio.Task | None = None
         self._opened = False
 
