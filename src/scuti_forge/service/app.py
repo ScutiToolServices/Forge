@@ -17,7 +17,6 @@ from starlette.staticfiles import StaticFiles
 
 from scuti_forge import BackendDown, Busy, Exists, Forge, ForgeError, Invalid, LimitReached, NotFound
 from scuti_tool_common.admin import Backends, Usage, register
-from scuti_tool_common.admin_auth import AdminAuth
 from scuti_tool_common.middleware import TokenMiddleware
 from scuti_tool_common.runtime import Config
 from scuti_tool_common.tokens import TokenStore
@@ -28,6 +27,7 @@ from .api import RequestError, SharedBodyLimit, register_api
 from .config import Settings, apply_settings, backup_plan, live as live_settings, make_config
 from .mcp_tools import register_tools
 from .proxy import AppProxy
+from .sessions import SessionAuth, SessionMiddleware
 from .webkeys import WebKeys
 
 INSTRUCTIONS = (
@@ -122,7 +122,7 @@ def build_app(
     settings = live_settings(base, config)
 
     data_dir = base.data_dir
-    auth = AdminAuth(data_dir)
+    auth = SessionAuth(data_dir)
     backends = Backends(data_dir / "backends.json")
     tokens = TokenStore(data_dir / "tokens.json", "fg_")
     usage = Usage()
@@ -214,6 +214,7 @@ def build_app(
         app.mount("/assets", StaticFiles(directory=page.parent / "assets"))
     app.add_middleware(SharedBodyLimit)
     app.add_middleware(ForgeTokenMiddleware, tokens=tokens, auth=auth)
+    app.add_middleware(SessionMiddleware, auth=auth)
     app.add_exception_handler(ForgeError, _forge_error)
     app.add_exception_handler(RequestError, _request_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)

@@ -10,11 +10,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from scuti_forge import Forge, Invalid, NotFound
-from scuti_tool_common.admin_auth import AdminAuth, AttemptGate, AuthError
+from scuti_tool_common.admin_auth import AttemptGate, AuthError
 
 from .access import KeyStore, can_use
 from .api import MAX_UPLOAD_BYTES, get_accessible, parse_create, parse_limits, read_body, read_json, sandbox_dict
 from .config import apply_settings
+from .sessions import SESSION_COOKIE, SESSION_SECONDS, SessionAuth
 from .webkeys import WebKeys, web_url
 
 
@@ -25,7 +26,7 @@ def register_admin(
     keys: KeyStore,
     web_keys: WebKeys,
     settings: Any,
-    auth: AdminAuth,
+    auth: SessionAuth,
 ) -> None:
     password_gate = AttemptGate()
 
@@ -53,6 +54,22 @@ def register_admin(
             return handler
 
         return decorator
+
+    @mcp.custom_route("/forge/admin/session", methods=["GET"])
+    async def admin_signed_in(request: Request) -> Response:
+        return JSONResponse({"signed_in": await denied(request) is None})
+
+    @route("/forge/admin/session", ["POST", "DELETE"])
+    async def admin_session(request: Request) -> Response:
+        cookie = {"key": SESSION_COOKIE, "httponly": True, "samesite": "strict", "secure": request.url.scheme == "https"}
+        response = JSONResponse({"ok": True})
+        if request.method == "DELETE":
+            await asyncio.to_thread(auth.end_session, request.cookies.get(SESSION_COOKIE, ""))
+            response.delete_cookie(**cookie)
+        elif not await asyncio.to_thread(auth.check_session, request.headers["x-admin-password"]):
+            # Only the password itself starts one, so a session never outlives its 30 days.
+            response.set_cookie(**cookie, value=await asyncio.to_thread(auth.start_session), max_age=SESSION_SECONDS)
+        return response
 
     @route("/forge/admin/sandboxes", ["GET", "POST"])
     async def admin_sandboxes(request: Request) -> Response:

@@ -6,6 +6,7 @@ from urllib.parse import quote, unquote_plus
 
 from scuti_forge import Invalid
 
+from .sessions import SESSION_COOKIE
 from .webkeys import WebKeys
 
 COOKIE_NAME = "forge_key"
@@ -62,7 +63,7 @@ def forwarded_cookies(headers: list[tuple[bytes, bytes]]) -> bytes | None:
             if not part:
                 continue
             cookie_name = part.partition(b"=")[0].strip()
-            if cookie_name.lower() == COOKIE_NAME_BYTES:
+            if cookie_name.lower() in (COOKIE_NAME_BYTES, SESSION_COOKIE.encode()):
                 continue
             kept.append(part)
     if not kept:
