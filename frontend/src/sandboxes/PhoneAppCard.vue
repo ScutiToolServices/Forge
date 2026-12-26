@@ -6,13 +6,14 @@ import { errorText } from '../lib/format'
 import AlertBox from '../ui/AlertBox.vue'
 import CodeBlock from '../ui/CodeBlock.vue'
 import InputGroup from '../ui/InputGroup.vue'
+import QrCode from '../ui/QrCode.vue'
 import { press } from '../ui/usePress'
 
 /** One app of the sandbox on the phone: turns it on, and shows the one thing to do next. */
 const props = defineProps<{ sandbox: string; app: PhoneAppName; now?: PhoneApp }>()
 const emit = defineEmits<{ changed: [] }>()
 const APPS = {
-  claude: { title: 'Claude', where: 'In the Claude app on your phone, sign in with the same account and open Code. The session has the name of this sandbox.', needs: 'Needs a paid Claude plan.' },
+  claude: { title: 'Claude', where: 'It opens in the Claude app, signed in with the same account. Later you find it there under Code.', needs: 'Needs a paid Claude plan.' },
   codex: { title: 'Codex', where: 'In the ChatGPT app on your phone, sign in with the same account, open Codex, add a device and enter this code. The device has a name of letters and numbers.', needs: 'Needs a ChatGPT account.' },
 }
 const WAITS: Partial<Record<PhoneApp['step'], string>> = {
@@ -88,7 +89,15 @@ function send(event: Event) {
       </template>
     </template>
     <template v-else-if="step === 'on'">
-      <p>{{ text.where }} <a v-if="now.link" :href="now.link" target="_blank" rel="noopener noreferrer">Open it here</a></p>
+      <div v-if="now.link" class="scan">
+        <QrCode :text="now.link" :label="`QR code that opens ${text.title}`" />
+        <div>
+          <p><strong class="wide">Scan this with the camera of your phone.</strong><a class="narrow" :href="now.link" target="_blank" rel="noopener noreferrer">Open it in {{ text.title }}</a></p>
+          <p>{{ text.where }}</p>
+          <p class="wide"><a :href="now.link" target="_blank" rel="noopener noreferrer">Open it on this device</a></p>
+        </div>
+      </div>
+      <p v-else>{{ text.where }}</p>
       <template v-if="app === 'codex'">
         <CodeBlock v-if="now.code" :text="now.code" label="Copy the code" />
         <p class="small muted">The code works once and for a short time. For another one, turn this off and on.</p>
@@ -108,4 +117,8 @@ header, .answer { display: flex; align-items: center; gap: 12px; }
 h3, p { margin: 0; }
 .answer > .input-group { flex: 1; min-width: 0; }
 .line { height: 18px; }
+.scan { display: flex; align-items: center; gap: 16px; }
+.scan > div { display: grid; gap: 8px; min-width: 0; }
+.narrow { display: none; }
+@media (max-width: 767px) { .wide { display: none; } .narrow { display: inline; } }
 </style>

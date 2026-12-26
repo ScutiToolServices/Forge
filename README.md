@@ -97,7 +97,7 @@ Codex's own command sandbox needs user namespaces, which a Forge sandbox does no
 
 Open the sandbox on the page and press **Phone**. No SSH and no VPN is needed for Claude and Codex: the sandbox only makes outgoing connections.
 
-- **Claude**: **Turn on** installs Claude Code if it is missing, asks you to sign in the first time and starts [Remote Control](https://code.claude.com/docs/en/remote-control) in `/workspace`. It answers that program's questions about trusting the folder and turning on Remote Control with yes. Then open **Code** in the Claude app. Needs a paid Claude plan.
+- **Claude**: **Turn on** installs Claude Code if it is missing, asks you to sign in the first time and starts [Remote Control](https://code.claude.com/docs/en/remote-control) in `/workspace`. It answers that program's questions about trusting the folder and turning on Remote Control with yes. Then scan the QR code with the phone; it opens the session in the Claude app. Needs a paid Claude plan.
 - **Codex**: **Turn on** does the same with `codex remote-control` and shows a pairing code for the ChatGPT app. This command is experimental, and OpenAI's documentation covers only computers with Windows or macOS. It cannot start while the Codex app of another device holds the sandbox: stop and start the sandbox, then turn it on first.
 - **ClaudeBridge**: **Open** leads to port 29654 of the same server, where its server version listens. Add the sandbox there once under **SSH connections**.
 
