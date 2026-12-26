@@ -40,7 +40,7 @@ const keeping = ref(false)
 // The page makes a new view for each sandbox.
 const { now, error: nowError, restart: look, work, working } = useSandboxNow(props.sandbox.name)
 const { data: settings } = useData('settings')
-const setting = (key: string) => settings.value?.find((one) => one.key === key)?.value
+const setting = (key: string) => settings.value?.find((one) => one.key === key)
 const locked = computed(() => working.value?.stops ?? false)
 const state = computed(() => STATES[props.sandbox.state])
 const facts = computed(() => {
@@ -156,7 +156,7 @@ async function remove() {
   <ShareDialog v-model:open="sharing" :sandbox="sandbox" />
   <PortDialog v-model:open="opening" :sandbox="sandbox" />
   <EditSandboxDialog v-model:open="editing" :sandbox="sandbox" @saved="look" />
-  <BackupsDialog v-model:open="keeping" :sandbox="sandbox" :folder="String(setting('backup_folder') ?? '')" :hours="Number(setting('backup_hours') ?? 0)" @started="look" />
+  <BackupsDialog v-model:open="keeping" :sandbox="sandbox" :enabled="setting('backups')?.value === true" :folder="String(setting('backup_folder')?.value || setting('backup_folder')?.default)" :hours="Number(setting('backup_hours')?.value)" @started="look" />
   <ConfirmDialog v-model:open="rebuilding" title="Rebuild this sandbox?" action="Rebuild" safe :work="rebuild">
     Everything that runs in “{{ sandbox.name }}” stops, and programs installed outside the workspace and the home folder go. Files in both, sign-ins and settings stay.
   </ConfirmDialog>

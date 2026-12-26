@@ -63,8 +63,9 @@ export interface NewToken { name: string; rate?: number; expires_days?: number }
 export interface Setting {
   key: string
   label: string
-  kind: 'int' | 'float' | 'text'
-  value: number | string
+  kind: 'int' | 'float' | 'bool' | 'text'
+  value: number | boolean | string
+  default: number | boolean | string
   help: string
   minimum: number | null
   maximum: number | null
@@ -107,7 +108,7 @@ export interface Api {
   revokeToken(id: string): Promise<void>
   getSettings(): Promise<Setting[]>
   /** Answers with all settings as they are now. */
-  saveSettings(values: Record<string, number | string>): Promise<Setting[]>
+  saveSettings(values: Record<string, Setting['value']>): Promise<Setting[]>
   getHealth(): Promise<Health>
   /** Answers when the image is built, which takes minutes. */
   buildImage(): Promise<void>

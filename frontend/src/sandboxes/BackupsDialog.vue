@@ -10,7 +10,7 @@ import Icon from '../ui/Icon.vue'
 import RetryButton from '../ui/RetryButton.vue'
 import { press } from '../ui/usePress'
 
-const props = defineProps<{ sandbox: Sandbox; folder: string; hours: number }>()
+const props = defineProps<{ sandbox: Sandbox; enabled: boolean; folder: string; hours: number }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ started: [] }>()
 const api = useApi()
@@ -43,7 +43,7 @@ watch(open, (now) => {
   if (!now) return
   backups.value = undefined
   error.value = ''
-  if (props.folder) void load()
+  if (props.enabled) void load()
 })
 
 async function backUp() {
@@ -73,7 +73,7 @@ async function restore() {
   <AppDialog v-model:open="open" :labelledby="`${id}-title`" :dismissible="!busy" data-size="medium">
     <h2 :id="`${id}-title`">Backups of {{ sandbox.name }}</h2>
     <div class="dialog-body">
-      <AlertBox v-if="!folder" tone="warning">No backup folder is set. <RouterLink to="/settings">Set one in Settings</RouterLink>.</AlertBox>
+      <AlertBox v-if="!enabled" tone="warning">Backups are off. <RouterLink to="/settings">Turn them on in Settings</RouterLink>.</AlertBox>
       <template v-else>
         <p class="muted">Each holds the workspace and the home folder, with its sign-ins and secrets. They are in {{ folder }} on the server. {{ plan }}</p>
         <p v-if="loadError" class="error" role="alert">{{ loadError }} <RetryButton :retry="load" /></p>
@@ -90,7 +90,7 @@ async function restore() {
     <p class="field-error" role="alert">{{ error }}</p>
     <div class="dialog-actions">
       <button class="secondary" type="button" data-close :disabled="busy" @click="open = false">Close</button>
-      <button ref="button" class="primary" type="button" autofocus :disabled="!folder" :data-widest="'Starting...\nFailed'" @click="backUp">Back up now</button>
+      <button ref="button" class="primary" type="button" autofocus :disabled="!enabled" :data-widest="'Starting...\nFailed'" @click="backUp">Back up now</button>
     </div>
   </AppDialog>
   <ConfirmDialog v-model:open="restoring" title="Restore this backup?" action="Restore" :work="restore">

@@ -22,7 +22,7 @@ After **Create** the page shows how to connect from another device: SSH setup, t
 - **Files**: upload a ZIP file, which is unpacked in the workspace, or download the workspace or one folder as ZIP. At most 200 MB. An upload leaves out `.env` files, `node_modules` and `.venv`; a download holds everything. A stopped sandbox starts first.
 - **Shared with**: the tokens that may use the sandbox besides its owner. They cannot delete it.
 - **Web app**: opens a port of the sandbox. On another device the page gives an SSH command to run first, or a link when **Domain for web app links** is set. A link works for one hour.
-- **Backups**: make one, or restore an earlier one. Set the backup folder in Settings first. [What a backup holds](../README.md#rebuild-and-backups).
+- **Backups**: make one, or restore an earlier one. Turn on **Backups** in Settings first. [What a backup holds](../README.md#rebuild-and-backups).
 - **Rebuild**: make the sandbox again from the current image. The line tells when it is behind. Also brings back a sandbox whose container is gone.
 
 ## SSH keys

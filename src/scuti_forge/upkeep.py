@@ -123,7 +123,7 @@ class Upkeep:
     def _folder(self, record: Sandbox) -> str:
         folder = self.plan().folder.strip()
         if not folder:
-            raise Invalid("Set a backup folder in Settings first")
+            raise Invalid("Backups are off. Turn them on in Settings")
         folder = check_mount(folder, [folder])
         if record.mount is not None and overlaps(folder, record.mount):
             raise Invalid("The backup folder and the folder of the sandbox must not contain each other")

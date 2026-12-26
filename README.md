@@ -125,7 +125,8 @@ Chats share `/workspace`. Give each chat its own folder or git worktree when the
 | Maximum sandboxes | 10 |
 | Default CPUs, memory, processes | 2, 4096 MB, 512 |
 | Default idle stop | 30 minutes (0 never stops) |
-| Backup folder | empty (backups off) |
+| Backups | off |
+| Backup folder | `/DATA/ForgeBackups` (also when empty) |
 | Hours between backups | 0 (only by hand) |
 | Backups to keep per sandbox | 7 |
 | Domain for web app links | empty (links work only on the server itself) |

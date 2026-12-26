@@ -172,7 +172,7 @@ class Forge:
 
 ## Service
 
-Environment, only what is needed before start: `SERVICE_HOST` (`0.0.0.0`), `SERVICE_PORT` (`29409`), `SERVICE_PUBLIC_PORT` (published HTTP port, default `SERVICE_PORT`), `SERVICE_SSH_PORT` (`29410`), `SERVICE_DATA_DIR` (`.data`). Everything else is saved in the data folder and edited in the web UI: `mount_roots`, `max_sandboxes`, default `cpus`, `memory_mb`, `pids`, `idle_minutes`, `backup_folder`, `backup_hours`, `backup_keep`, `link_domain` (use `scuti_tool_common.runtime`).
+Environment, only what is needed before start: `SERVICE_HOST` (`0.0.0.0`), `SERVICE_PORT` (`29409`), `SERVICE_PUBLIC_PORT` (published HTTP port, default `SERVICE_PORT`), `SERVICE_SSH_PORT` (`29410`), `SERVICE_DATA_DIR` (`.data`). Everything else is saved in the data folder and edited in the web UI: `mount_roots`, `max_sandboxes`, default `cpus`, `memory_mb`, `pids`, `idle_minutes`, `backups` (on or off), `backup_folder`, `backup_hours`, `backup_keep`, `link_domain` (use `scuti_tool_common.runtime`).
 
 Built on `scuti_tool_common`: `register` (admin password, caller tokens, `/admin/*` routes, `download` = `build_image`; its own page is not mounted), `TokenStore(data / "tokens.json", "fg_")`, `TokenMiddleware` (`X-Internal-Token` on `/mcp` and `/api`). The caller's identity is the `id` of the token row from `TokenStore.lookup`.
 

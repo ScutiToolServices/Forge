@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
 import { useApi } from '../api/api'
+import type { Setting } from '../api/api'
 import { change, useData } from '../lib/data'
 import { errorText } from '../lib/format'
 import { building, buildImage } from '../lib/image'
@@ -16,7 +17,9 @@ import { press } from '../ui/usePress'
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
 const POLL_MS = 10_000
 const LOG_MS = 4000
-const EXAMPLES: Record<string, string> = { mount_roots: 'D:/Projects', backup_folder: '/DATA/ForgeBackups', link_domain: '192-168-1-5.sslip.io' }
+const EXAMPLES: Record<string, string> = { mount_roots: 'D:/Projects', link_domain: '192-168-1-5.sslip.io' }
+
+const parsed = (kind: Setting['kind'], text: string) => kind === 'text' ? text : kind === 'bool' ? text === 'true' : Number(text)
 
 const api = useApi()
 const id = useId()
@@ -27,6 +30,7 @@ const form = reactive<Record<string, string>>({})
 const errors = reactive<Record<string, string>>({})
 const saveError = ref('')
 const saveButton = ref<HTMLButtonElement>()
+const locked = (key: string) => key.startsWith('backup_') && form.backups !== 'true'
 let loaded = ''
 // New data never replaces what the user is typing.
 watch(settings, (saved) => {
@@ -38,14 +42,14 @@ watch(settings, (saved) => {
 async function save() {
   const fields = settings.value ?? []
   for (const { key, kind, minimum, maximum } of fields) {
-    errors[key] = kind === 'text' ? '' : numberError(form[key], minimum ?? 0, maximum ?? Number.MAX_SAFE_INTEGER, kind === 'int')
+    errors[key] = kind === 'text' || kind === 'bool' ? '' : numberError(form[key], minimum ?? 0, maximum ?? Number.MAX_SAFE_INTEGER, kind === 'int')
   }
   saveError.value = ''
   if (fields.some(({ key }) => errors[key])) return
   const changed = fields.filter(({ key, value }) => form[key] !== String(value))
   const result = await press(saveButton.value!, async () => {
     const sent = JSON.stringify(form)
-    const now = await api.saveSettings(Object.fromEntries(changed.map(({ key, kind }) => [key, kind === 'text' ? form[key] : Number(form[key])])))
+    const now = await api.saveSettings(Object.fromEntries(changed.map(({ key, kind }) => [key, parsed(kind, form[key])])))
     loaded = sent
     await change(api, 'settings', () => now)
   }, { lazy: true, loading: 'Saving', done: 'Saved' })
@@ -73,12 +77,15 @@ const build = () => press(buildButton.value!, () => buildImage(api), { lazy: tru
       <form v-if="settings" class="panel" novalidate @submit.prevent="save">
         <h3>Sandboxes</h3>
         <div class="field-row">
-          <div v-for="{ key, label, kind, help } in settings" :key="key" class="field" :class="{ whole: kind === 'text' }">
-            <label :for="`${id}-${key}`">{{ label }}</label>
-            <textarea v-if="key === 'mount_roots'" :id="`${id}-${key}`" v-model="form[key]" class="mono" rows="3" spellcheck="false" autocapitalize="off" :placeholder="EXAMPLES[key]" :aria-describedby="`${id}-${key}-hint`" />
-            <input v-else :id="`${id}-${key}`" v-model="form[key]" :inputmode="kind === 'text' ? 'text' : kind === 'int' ? 'numeric' : 'decimal'" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="EXAMPLES[key]" :aria-invalid="!!errors[key]" :aria-describedby="`${id}-${key}-hint ${id}-${key}-error`">
-            <p v-if="help" :id="`${id}-${key}-hint`" class="hint">{{ help }}</p>
-            <p v-if="kind !== 'text'" :id="`${id}-${key}-error`" class="field-error">{{ errors[key] }}</p>
+          <div v-for="{ key, label, kind, help, default: preset } in settings" :key="key" class="field" :class="{ whole: kind === 'text' || kind === 'bool' }">
+            <label v-if="kind === 'bool'" class="switch"><span>{{ label }}<span class="hint">{{ help }}</span></span><input v-model="form[key]" type="checkbox" role="switch" true-value="true" false-value="false"></label>
+            <template v-else>
+              <label :for="`${id}-${key}`">{{ label }}</label>
+              <textarea v-if="key === 'mount_roots'" :id="`${id}-${key}`" v-model="form[key]" class="mono" rows="3" spellcheck="false" autocapitalize="off" :placeholder="EXAMPLES[key]" :aria-describedby="`${id}-${key}-hint`" />
+              <input v-else :id="`${id}-${key}`" v-model="form[key]" :inputmode="kind === 'text' ? 'text' : kind === 'int' ? 'numeric' : 'decimal'" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="EXAMPLES[key] ?? String(preset)" :disabled="locked(key)" :aria-invalid="!!errors[key]" :aria-describedby="`${id}-${key}-hint ${id}-${key}-error`">
+              <p v-if="help" :id="`${id}-${key}-hint`" class="hint">{{ help }}</p>
+              <p v-if="kind !== 'text'" :id="`${id}-${key}-error`" class="field-error">{{ errors[key] }}</p>
+            </template>
           </div>
         </div>
         <div class="row">
