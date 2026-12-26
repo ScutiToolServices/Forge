@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { Sandbox } from '../api/api'
 import { APP } from '../app.config'
 import { useData } from '../lib/data'
+import { lastSize, saveSize, useLastCount } from '../lib/last-size'
 import { useOwners } from '../lib/owners'
 import NewSandboxDialog from '../sandboxes/NewSandboxDialog.vue'
 import SandboxView from '../sandboxes/SandboxView.vue'
@@ -21,6 +23,13 @@ const { data: health } = useData('health', POLL_MS)
 const { ownerName } = useOwners()
 const name = computed(() => String(route.params.name ?? ''))
 const selected = computed(() => sandboxes.value?.find((one) => one.name === name.value))
+const expected = useLastCount('sandboxes', () => sandboxes.value?.length)
+/** Stands in for the open sandbox until the list is here, so its view already has its shape. */
+const waiting = computed<Sandbox | undefined>(() => !name.value || sandboxes.value || error.value ? undefined : {
+  name: name.value, owner: '', created: 0, network: true, lan: true, limits: { cpus: 0, memory_mb: 0, pids: 0 }, idle_minutes: 0, mount: null, grants: [], backed_up: 0,
+  state: lastSize(`running.${name.value}`, 1) ? 'running' : 'stopped',
+})
+watch(() => selected.value?.state, (state) => { if (state) saveSize(`running.${name.value}`, Number(state === 'running')) }, { immediate: true })
 const running = computed(() => sandboxes.value?.filter(({ state }) => state === 'running').length ?? 0)
 const adding = ref(false)
 const LIST_KEY = `${APP.key}.sandbox-list`
@@ -65,19 +74,29 @@ const reload = (event: MouseEvent) => press(event.currentTarget as HTMLElement, 
           <p>No sandboxes yet.</p>
           <button class="primary" type="button" aria-haspopup="dialog" @click="adding = true">New sandbox</button>
         </div>
-        <div v-else-if="!error" class="loading"><div v-for="n in 6" :key="n" class="skeleton" /><p class="sr-only" role="status">Loading sandboxes…</p></div>
+        <template v-else-if="!error">
+          <ul class="waiting" aria-hidden="true">
+            <li v-for="n in expected" :key="n">
+              <a>
+                <span class="short state"><strong><span class="skeleton-value" /></strong></span>
+                <span class="row spread"><strong><span class="skeleton-value wide" /></strong><span class="state"><span class="skeleton-value" /></span></span>
+                <span class="small muted"><span class="skeleton-value" /></span>
+              </a>
+            </li>
+          </ul>
+          <p class="sr-only" role="status">Loading sandboxes…</p>
+        </template>
       </div>
     </section>
     <section class="panel split-detail" aria-label="Sandbox">
-      <SandboxView v-if="selected" :key="name" :sandbox="selected" />
+      <SandboxView v-if="selected ?? waiting" :key="name" :sandbox="(selected ?? waiting)!" :loading="!selected" />
       <template v-else-if="name">
         <header class="split-head">
           <RouterLink class="icon-button split-back" to="/sandboxes" aria-label="Back to the list" title="Back to the list"><Icon name="chevron" /></RouterLink>
           <h3>{{ name }}</h3>
         </header>
         <p v-if="sandboxes" class="split-empty">This sandbox does not exist any more.</p>
-        <p v-else-if="error" class="split-empty error">{{ error }}</p>
-        <div v-else class="split-body loading"><div v-for="n in 5" :key="n" class="skeleton" /></div>
+        <p v-else class="split-empty error">{{ error }}</p>
       </template>
       <div v-else class="split-empty"><Icon name="box" /><p>Choose a sandbox to see its details.</p><p v-if="sandboxes" class="small number">{{ running }} of {{ sandboxes.length }} running</p></div>
     </section>
@@ -87,9 +106,8 @@ const reload = (event: MouseEvent) => press(event.currentTarget as HTMLElement, 
 
 <style scoped>
 .list-body { display: flex; flex-direction: column; }
-.list-body > ul, .loading, .notice { margin-block-start: 12px; }
-.loading { display: grid; gap: 8px; align-content: start; }
-.skeleton { height: 62px; background: var(--hover); }
+.list-body > ul, .notice { margin-block-start: 12px; }
+.waiting { pointer-events: none; }
 .list-toggle { margin-inline-start: -8px; }
 .short, .list-warning { display: none; }
 /* Narrower, the list and the sandbox are never side by side. */

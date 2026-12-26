@@ -5,6 +5,7 @@ import type { Setting } from '../api/api'
 import { change, useData } from '../lib/data'
 import { errorText } from '../lib/format'
 import { building, buildImage } from '../lib/image'
+import { useLastHeight } from '../lib/last-size'
 import { numberError } from '../lib/number'
 import { usePoll } from '../lib/usePoll'
 import RetryButton from '../ui/RetryButton.vue'
@@ -24,6 +25,7 @@ const parsed = (kind: Setting['kind'], text: string) => kind === 'text' ? text :
 const api = useApi()
 const id = useId()
 const { data: settings, error, restart } = useData('settings')
+const { element: fields, room: fieldsRoom } = useLastHeight('settings', () => !!settings.value, { phone: 1538, wide: 1034 })
 const { data: health, error: healthError, restart: check } = useData('health', POLL_MS)
 
 const form = reactive<Record<string, string>>({})
@@ -57,6 +59,7 @@ async function save() {
 }
 
 const { data: log, restart: readLog } = usePoll(() => api.getBuildLog(), LOG_MS)
+const { element: about, room: aboutRoom } = useLastHeight('image', () => log.value !== undefined)
 watch(building, () => { void readLog() })
 
 const docker = computed(() => !health.value ? { tone: '', text: healthError.value ? 'Unknown' : 'Checking' }
@@ -74,6 +77,7 @@ const build = () => press(buildButton.value!, () => buildImage(api), { lazy: tru
     <p v-if="error" class="error" role="alert">{{ settings ? 'Refresh failed, showing older settings.' : '' }} {{ error }} <RetryButton :retry="restart" /></p>
     <p v-else-if="healthError" class="error" role="alert">{{ healthError }} <RetryButton :retry="check" /></p>
     <div class="grid wide">
+      <div v-if="settings || !error" ref="fields" class="fields" :style="fieldsRoom">
       <form v-if="settings" class="panel" novalidate @submit.prevent="save">
         <h3>Sandboxes</h3>
         <div class="field-row">
@@ -93,9 +97,10 @@ const build = () => press(buildButton.value!, () => buildImage(api), { lazy: tru
           <button ref="saveButton" class="primary" type="submit" :data-widest="'Saving...\nFailed'">Save</button>
         </div>
       </form>
-      <div v-else-if="!error" class="skeleton"><p class="sr-only" role="status">Loading settings…</p></div>
+      <div v-else class="skeleton"><p class="sr-only" role="status">Loading settings…</p></div>
+      </div>
       <div class="side">
-        <section class="panel image">
+        <section ref="about" class="panel image" :style="aboutRoom">
           <h3>Sandbox image</h3>
           <dl>
             <div><dt>Docker</dt><dd class="state" :class="docker.tone" role="status">{{ docker.text }}</dd></div>
@@ -127,13 +132,14 @@ const build = () => press(buildButton.value!, () => buildImage(api), { lazy: tru
 </template>
 
 <style scoped>
-.skeleton { height: 480px; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); }
 .side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .whole { grid-column: 1 / -1; }
 dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
 dt { color: var(--muted); font-size: 12px; }
 dd { margin: 0; font-weight: 600; }
-.foot { position: relative; padding-block-start: 12px; border-block-start: 1px solid var(--line); }
+.image { display: flex; flex-direction: column; }
+.foot { position: relative; margin-block-start: auto; padding-block-start: 12px; border-block-start: 1px solid var(--line); }
 /* On the line, so it moves nothing. */
 .progress { position: absolute; inset: -3px 0 auto; }
 .collapse :deep(pre) { max-height: 320px; overflow: auto; scrollbar-gutter: stable; }

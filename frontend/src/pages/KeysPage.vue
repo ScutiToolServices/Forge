@@ -5,13 +5,16 @@ import type { SshKey } from '../api/api'
 import KeyCard from '../keys/KeyCard.vue'
 import NewKeyDialog from '../keys/NewKeyDialog.vue'
 import { change, useData } from '../lib/data'
+import { useLastCount } from '../lib/last-size'
 import { useOwners } from '../lib/owners'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import Icon from '../ui/Icon.vue'
+import NameCard from '../ui/NameCard.vue'
 import RetryButton from '../ui/RetryButton.vue'
 
 const api = useApi()
 const { data: keys, error, restart } = useData('keys')
+const expected = useLastCount('keys', () => keys.value?.length)
 const { ownerName } = useOwners()
 const adding = ref(false)
 const deleting = ref(false)
@@ -37,7 +40,7 @@ async function remove() {
         <span class="plus"><Icon name="plus" /></span><strong>New SSH key</strong><span class="small muted">One for each device.</span>
       </button>
       <KeyCard v-for="key in keys" :key="key.id" :ssh-key="key" :owner="ownerName(key.owner)" @remove="ask(key)" />
-      <template v-if="!keys && !error"><div v-for="n in 3" :key="n" class="skeleton" /><p class="sr-only" role="status">Loading SSH keys…</p></template>
+      <template v-if="!keys && !error"><NameCard v-for="n in expected" :key="n" loading name="" action="Delete" :facts="[['Owner', ''], ['Type', ''], ['Added', '']]" /><p class="sr-only" role="status">Loading SSH keys…</p></template>
     </div>
     <NewKeyDialog v-model:open="adding" />
     <ConfirmDialog v-model:open="deleting" title="Delete this SSH key?" action="Delete" :work="remove">“{{ target?.name }}” cannot connect any more after this.</ConfirmDialog>

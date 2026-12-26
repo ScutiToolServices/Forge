@@ -1,7 +1,9 @@
 import { createApp, h } from 'vue'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { Sandbox, SandboxNow } from '../api/api'
 import SandboxUseList from './SandboxUseList.vue'
+
+vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
 
 test('usage meters use sandbox limits and distinguish unavailable data from zero', () => {
   const sandbox = { state: 'running', limits: { cpus: 2, memory_mb: 4096, pids: 512 } } as Sandbox

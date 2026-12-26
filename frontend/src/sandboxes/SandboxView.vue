@@ -24,7 +24,7 @@ import ShareDialog from './ShareDialog.vue'
 import { STATES } from './states'
 import { useSandboxNow } from './useSandboxNow'
 
-const props = defineProps<{ sandbox: Sandbox }>()
+const props = defineProps<{ sandbox: Sandbox; /** `sandbox` only stands in for the real one. */ loading?: boolean }>()
 const api = useApi()
 const router = useRouter()
 const { ownerName } = useOwners()
@@ -43,7 +43,7 @@ const keeping = ref(false)
 const { now, error: nowError, restart: look, work, working } = useSandboxNow(props.sandbox.name)
 const { data: settings } = useData('settings')
 const setting = (key: string) => settings.value?.find((one) => one.key === key)
-const locked = computed(() => working.value?.stops ?? false)
+const locked = computed(() => props.loading || (working.value?.stops ?? false))
 const state = computed(() => STATES[props.sandbox.state])
 const facts = computed(() => {
   const { owner, idle_minutes: idle, created } = props.sandbox
@@ -97,12 +97,13 @@ async function remove() {
     <RouterLink class="icon-button split-back" to="/sandboxes" aria-label="Back to the list" title="Back to the list"><Icon name="chevron" /></RouterLink>
     <div class="title grow">
       <h3 class="name" :title="sandbox.name">{{ sandbox.name }}</h3>
-      <span class="state" :class="state.tone" role="status">{{ state.label }}</span>
+      <span v-if="loading" class="state"><span class="skeleton-value" /><span class="sr-only" role="status">Loading the sandbox…</span></span>
+      <span v-else class="state" :class="state.tone" role="status">{{ state.label }}</span>
     </div>
     <button class="icon-button" type="button" aria-label="Start" title="Start" :disabled="sandbox.state !== 'stopped' || locked" @click="turn($event, 'start')"><Icon name="play" /></button>
     <button class="icon-button" type="button" aria-label="Restart" title="Restart" :disabled="sandbox.state !== 'running' || locked" @click="turn($event, 'restart')"><Icon name="retry" /></button>
     <button class="icon-button" type="button" aria-label="Stop" title="Stop" :disabled="sandbox.state !== 'running' || locked" @click="turn($event, 'stop')"><Icon name="stop" /></button>
-    <button class="icon-button error" type="button" aria-haspopup="dialog" aria-label="Delete sandbox" title="Delete sandbox" :disabled="turning || !!working" @click="deleting = true"><Icon name="trash" /></button>
+    <button class="icon-button error" type="button" aria-haspopup="dialog" aria-label="Delete sandbox" title="Delete sandbox" :disabled="loading || turning || !!working" @click="deleting = true"><Icon name="trash" /></button>
   </header>
   <div v-if="working || work?.error" class="work">
     <template v-if="working">
@@ -111,12 +112,12 @@ async function remove() {
     </template>
     <AlertBox v-else-if="work" tone="error" :title="`The last ${work.action} did not work`">{{ work.error }}</AlertBox>
   </div>
-  <div class="split-body body">
+  <div class="split-body body" :inert="loading">
     <AlertBox v-if="sandbox.state === 'missing' && !locked" tone="error">Its container is gone from Docker. Press Rebuild to make it again with the files that are left.</AlertBox>
     <SandboxUseList :sandbox="sandbox" :now="now" :error="nowError" />
     <h4>Sandbox details</h4>
     <dl>
-      <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+      <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd><span v-if="loading" class="skeleton-value wide" /><template v-else>{{ value }}</template></dd></div>
     </dl>
     <h4>Access and files</h4>
     <ul class="list-group">
@@ -139,7 +140,7 @@ async function remove() {
         </button>
       </li>
       <li>
-        <span class="grow about"><button class="row-open" type="button" aria-label="Files, upload a ZIP file" aria-haspopup="dialog" @click="files(true)">Files</button><span class="small muted">{{ sandbox.mount ? `${sandbox.mount} → /workspace` : '/workspace in its own storage' }}</span></span>
+        <span class="grow about"><button class="row-open" type="button" aria-label="Files, upload a ZIP file" aria-haspopup="dialog" @click="files(true)">Files</button><span class="small muted"><span v-if="loading" class="skeleton-value wide" /><template v-else>{{ sandbox.mount ? `${sandbox.mount} → /workspace` : '/workspace in its own storage' }}</template></span></span>
         <div class="tools">
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Upload a ZIP file" title="Upload a ZIP file" @click="files(true)"><Icon name="upload" /></button>
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Download as ZIP" title="Download as ZIP" @click="files(false)"><Icon name="download" /></button>
@@ -147,7 +148,7 @@ async function remove() {
       </li>
       <li>
         <button class="action" type="button" aria-haspopup="dialog" @click="sharing = true">
-          <span class="grow about"><strong>Shared with</strong><span class="small muted">{{ sandbox.grants.map(ownerName).join(', ') || 'Nobody' }}</span></span>
+          <span class="grow about"><strong>Shared with</strong><span class="small muted"><span v-if="loading" class="skeleton-value" /><template v-else>{{ sandbox.grants.map(ownerName).join(', ') || 'Nobody' }}</template></span></span>
           <span class="icon-button"><Icon name="share" /></span>
         </button>
       </li>
@@ -162,13 +163,13 @@ async function remove() {
       </li>
       <li>
         <button class="action" type="button" aria-haspopup="dialog" :disabled="!!working" @click="keeping = true">
-          <span class="grow about"><strong>Backups</strong><span class="small muted">{{ work?.running && work.action === 'backup' ? 'Backing up…' : sandbox.backed_up ? `Last backup ${relative(sandbox.backed_up)}` : 'None yet' }}</span></span>
+          <span class="grow about"><strong>Backups</strong><span class="small muted"><span v-if="loading" class="skeleton-value wide" /><template v-else>{{ work?.running && work.action === 'backup' ? 'Backing up…' : sandbox.backed_up ? `Last backup ${relative(sandbox.backed_up)}` : 'None yet' }}</template></span></span>
           <span class="icon-button"><Icon name="archive" /></span>
         </button>
       </li>
       <li>
         <button class="action" type="button" aria-haspopup="dialog" :disabled="!!working" @click="rebuilding = true">
-          <span class="grow about"><strong>Rebuild</strong><span class="small" :class="now?.outdated && !working ? 'newer' : 'muted'">{{ work?.running && work.action === 'rebuild' ? 'Rebuilding…' : now?.outdated ? 'A rebuild brings this sandbox up to date' : 'Use the current image and keep files and sign-ins' }}</span></span>
+          <span class="grow about"><strong>Rebuild</strong><span class="small" :class="now?.outdated && !working ? 'newer' : 'muted'">{{ work?.running && work.action === 'rebuild' ? 'Rebuilding…' : now?.outdated ? 'A rebuild brings this sandbox up to date' : 'Current image, same files and sign-ins' }}</span></span>
           <span class="icon-button"><Icon name="refresh" /></span>
         </button>
       </li>
@@ -196,6 +197,8 @@ async function remove() {
 .body { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
 h4 { margin: 12px 0 6px; font-size: 14px; font-weight: 650; }
 dl { display: grid; grid-template-columns: .65fr 1.7fr 1fr 1.5fr; gap: 12px 16px; margin: 0; }
+.body[inert] .list-group { opacity: .5; }
+.body[inert] .list-group :disabled { opacity: 1; }
 .list-group { border: 0; background: var(--panel); }
 .list-group > li:has(.row-open), .list-group > li > .action { padding: 7px 12px; }
 .list-group > li:has(.row-open) { position: relative; }

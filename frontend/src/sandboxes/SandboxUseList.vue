@@ -2,9 +2,11 @@
 import { computed } from 'vue'
 import type { Sandbox, SandboxNow } from '../api/api'
 import { size } from '../lib/format'
+import { useLastHeight } from '../lib/last-size'
 
 /** What the sandbox uses now. Empty places keep their room while the first answer is on its way. */
 const props = defineProps<{ sandbox: Sandbox; now?: SandboxNow; error: string }>()
+const { element, room } = useLastHeight(`use.${props.sandbox.name}`, () => !!props.now || !!props.error || props.sandbox.state !== 'running')
 const LOW_DISK = .1
 const low = computed(() => {
   const disk = props.now?.disk
@@ -46,7 +48,7 @@ const storage = computed(() => {
 </script>
 
 <template>
-  <section class="use" aria-label="Resource usage">
+  <section ref="element" class="use" :style="room" aria-label="Resource usage">
     <h4>
       Resource usage
       <span v-if="sandbox.state === 'running' && now?.disk">{{ now.disk.jobs.toLocaleString() }} running {{ now.disk.jobs === 1 ? 'job' : 'jobs' }}</span>
@@ -61,7 +63,8 @@ const storage = computed(() => {
           <dd v-if="metric.value">{{ metric.value }}</dd>
           <dd v-else-if="now">Unknown</dd>
           <dd v-else><span class="skeleton-value wide" /></dd>
-          <progress v-if="metric.used != null" class="progress" :aria-label="metric.label" :value="metric.used" :max="metric.max" />
+          <span v-if="!now" class="progress" aria-hidden="true" />
+          <progress v-else-if="metric.used != null" class="progress" :aria-label="metric.label" :value="metric.used" :max="metric.max" />
         </div>
       </dl>
       <dl class="storage">
@@ -78,7 +81,7 @@ const storage = computed(() => {
 </template>
 
 <style scoped>
-.use { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.use { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 h4, p { margin: 0; }
 h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 650; }
 h4 span { color: var(--positive); font-size: 12px; font-weight: 500; }

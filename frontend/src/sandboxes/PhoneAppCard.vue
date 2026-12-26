@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useApi } from '../api/api'
 import type { PhoneApp, PhoneAppName, PhoneDevice } from '../api/api'
 import { errorText, relative } from '../lib/format'
+import { useLastHeight } from '../lib/last-size'
 import { usePoll } from '../lib/usePoll'
 import { forgeAddress } from '../lib/setup'
 import AlertBox from '../ui/AlertBox.vue'
@@ -40,8 +41,13 @@ const { data: clients, error: clientError, restart: refreshClients } = usePoll(
   () => props.app === 'codex' && step.value === 'on' ? api.getCodexDevices(props.sandbox) : Promise.resolve([]),
   30_000,
 )
-watch(step, () => { if (props.app === 'codex') void refreshClients() })
+watch(step, () => {
+  if (props.app !== 'codex') return
+  clients.value = undefined // the empty list from before it was on
+  void refreshClients()
+})
 const devices = computed(() => props.app === 'codex' ? clients.value : props.now?.devices)
+const { element, room } = useLastHeight(`${props.app}.${props.sandbox}`, () => !!props.now && (step.value !== 'on' || !!devices.value || !!clientError.value))
 const selected = ref<PhoneDevice>()
 const removing = computed({
   get: () => !!selected.value,
@@ -101,7 +107,7 @@ function send(event: Event) {
 </script>
 
 <template>
-  <section class="app" :aria-labelledby="`${id}-title`">
+  <section ref="element" class="app" :class="{ waiting: !now }" :style="room" :aria-labelledby="`${id}-title`">
     <header>
       <h3 :id="`${id}-title`" class="grow">{{ text.title }}</h3>
       <span v-if="paired" class="state positive" role="status">Paired</span>
@@ -196,7 +202,8 @@ function send(event: Event) {
 </template>
 
 <style scoped>
-.app { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.app.waiting { grid-template-rows: auto minmax(18px, 1fr); align-content: stretch; }
 .pair { justify-self: start; }
 header, .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 h3, h4, p { margin: 0; }
@@ -215,7 +222,7 @@ h3, h4, p { margin: 0; }
   .devices li .small { grid-column: 1 / 3; text-align: start; }
 }
 .answer > .input-group { flex: 1; min-width: 0; }
-.line { height: 18px; }
+.line { min-height: 18px; background: var(--hover); }
 .steps { display: grid; gap: 4px; }
 ol { margin: 0; padding-left: 20px; }
 .scan { display: flex; align-items: center; gap: 16px; }

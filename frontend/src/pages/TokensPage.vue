@@ -3,14 +3,17 @@ import { ref } from 'vue'
 import { useApi } from '../api/api'
 import type { Token } from '../api/api'
 import { change, useData } from '../lib/data'
+import { useLastCount } from '../lib/last-size'
 import NewTokenDialog from '../tokens/NewTokenDialog.vue'
 import TokenCard from '../tokens/TokenCard.vue'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import Icon from '../ui/Icon.vue'
+import NameCard from '../ui/NameCard.vue'
 import RetryButton from '../ui/RetryButton.vue'
 
 const api = useApi()
 const { data: tokens, error, restart } = useData('tokens')
+const expected = useLastCount('tokens', () => tokens.value?.length)
 const adding = ref(false)
 const revoking = ref(false)
 const target = ref<Token>()
@@ -35,7 +38,7 @@ async function revoke() {
         <span class="plus"><Icon name="plus" /></span><strong>New token</strong><span class="small muted">One for each agent or program.</span>
       </button>
       <TokenCard v-for="token in tokens" :key="token.id" :token="token" @revoke="ask(token)" />
-      <template v-if="!tokens && !error"><div v-for="n in 3" :key="n" class="skeleton" /><p class="sr-only" role="status">Loading tokens…</p></template>
+      <template v-if="!tokens && !error"><NameCard v-for="n in expected" :key="n" loading name="" action="Revoke" :facts="[['Created', ''], ['Last used', ''], ['Expires', ''], ['Calls per minute', '']]" /><p class="sr-only" role="status">Loading tokens…</p></template>
     </div>
     <NewTokenDialog v-model:open="adding" />
     <ConfirmDialog v-model:open="revoking" title="Revoke this token?" action="Revoke" :work="revoke">Whatever uses “{{ target?.name }}” stops working at once, its SSH keys too. Its sandboxes stay. This cannot be undone.</ConfirmDialog>

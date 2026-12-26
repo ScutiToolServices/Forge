@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import Icon from './Icon.vue'
 
-/** One key or token: its name, two or more facts and a button that removes it. */
-defineProps<{ name: string; facts: [label: string, value: string][]; action: string }>()
+/** One key or token: its name, two or more facts and a button that removes it. While loading, only the labels of its facts. */
+defineProps<{ name: string; facts: [label: string, value: string][]; action: string; loading?: boolean }>()
 const emit = defineEmits<{ remove: [] }>()
 </script>
 
 <template>
-  <article class="card">
+  <article class="card" :aria-hidden="loading || undefined">
     <header>
       <span class="initial" aria-hidden="true">{{ [...name][0]?.toUpperCase() }}</span>
-      <h3 class="grow" :title="name">{{ name }}</h3>
+      <h3 class="grow" :title="name"><span v-if="loading" class="skeleton-value wide" /><template v-else>{{ name }}</template></h3>
       <slot name="tools" />
-      <button class="icon-button error" type="button" aria-haspopup="dialog" :aria-label="`${action} ${name}`" :title="action" @click="emit('remove')"><Icon name="trash" /></button>
+      <button class="icon-button error" type="button" aria-haspopup="dialog" :aria-label="`${action} ${name}`" :title="action" :disabled="loading" @click="emit('remove')"><Icon name="trash" /></button>
     </header>
     <dl>
-      <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+      <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd><span v-if="loading" class="skeleton-value wide" /><template v-else>{{ value }}</template></dd></div>
     </dl>
   </article>
 </template>

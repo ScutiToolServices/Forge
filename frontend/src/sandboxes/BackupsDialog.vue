@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useApi } from '../api/api'
 import type { Backup, Sandbox } from '../api/api'
 import { errorText, size, when } from '../lib/format'
+import { useLastCount } from '../lib/last-size'
 import AlertBox from '../ui/AlertBox.vue'
 import AppDialog from '../ui/AppDialog.vue'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
@@ -16,6 +17,7 @@ const emit = defineEmits<{ started: [] }>()
 const api = useApi()
 const id = useId()
 const backups = ref<Backup[]>()
+const expected = useLastCount(`backups.${props.sandbox.name}`, () => backups.value?.length)
 const loadError = ref('')
 const error = ref('')
 const busy = ref(false)
@@ -84,7 +86,15 @@ async function restore() {
           </li>
         </ul>
         <p v-else-if="backups">No backups yet.</p>
-        <div v-else class="loading"><div v-for="n in 3" :key="n" class="skeleton" /><p class="sr-only" role="status">Loading backups…</p></div>
+        <template v-else>
+          <ul class="list-group" aria-hidden="true">
+            <li v-for="n in expected" :key="n">
+              <span class="grow about"><strong><span class="skeleton-value wide" /></strong><span class="small muted"><span class="skeleton-value" /></span></span>
+              <div><button class="icon-button" type="button" disabled><Icon name="retry" /></button></div>
+            </li>
+          </ul>
+          <p class="sr-only" role="status">Loading backups…</p>
+        </template>
       </template>
     </div>
     <p class="field-error" role="alert">{{ error }}</p>
@@ -100,7 +110,5 @@ async function restore() {
 
 <style scoped>
 .about { display: grid; gap: 2px; min-width: 0; }
-.loading { display: grid; gap: 8px; }
-.skeleton { height: 52px; }
 .dialog-actions { margin-top: 8px; }
 </style>
