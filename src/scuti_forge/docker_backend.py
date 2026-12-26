@@ -4,108 +4,43 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import io
-import re
-import socket
-import tarfile
-from importlib.metadata import version as dist_version
-from pathlib import Path
-from typing import Any, NoReturn
+import math
+from typing import Any
 
 import aiohttp
-import aiodocker
 from aiodocker import Docker, DockerError
 
-from scuti_forge.types import (
-    BackendDown,
-    ExecResult,
-    Exists,
-    ForgeError,
-    Limits,
-    NotFound,
-    Sandbox,
+from . import docker_storage
+from .docker_config import (
+    BLOCK_LAN,
+    CONTAINER_PREFIX,
+    HOME,
+    HOME_PREFIX,
+    LAN_LABEL,
+    NETWORK_NAME,
+    OLD_PREFIX,
+    OWN_EMPTY_FOLDER,
+    SANDBOX_LABEL,
+    VOLUME_PREFIX,
+    folder_mount,
+    helper_config,
+    limit_config,
+    sandbox_config,
 )
+from .docker_errors import fail, missing_archive
+from .docker_helper import run_helper
+from .docker_image import SandboxImage
+from .docker_stream import DockerStream
+from .docker_usage import read_usage
+from .types import Backup, BackendDown, ExecResult, Exists, ForgeError, Limits, NotFound, Sandbox, Usage
 
-CONTAINER_PREFIX = "forge-sb-"
-VOLUME_PREFIX = "forge-ws-"
-NETWORK_NAME = "forge-sandboxes"
-SANDBOX_LABEL = "scuti.forge"
-IMAGE_REPOSITORY = "scuti-forge-sandbox"
 MAX_EXEC_OUTPUT = 10 * 1024 * 1024
 PING_TIMEOUT = 3.0
-STDERR_STREAM = 2
-FOLDER_TIMEOUT = 60.0
-# A folder with files keeps its owner: other programs of the host may need it.
-_OWN_EMPTY_FOLDER = 'files=$(ls -A /folder) && [ -z "$files" ] && chown 1000:1000 /folder; exit 0'
-
-
-def _package_version() -> str:
-    try:
-        return dist_version("scuti-forge")
-    except Exception:
-        pass
-    try:
-        version_file = Path(__file__).resolve().parents[2] / "VERSION"
-        return version_file.read_text(encoding="utf-8").strip() or "0.0.0"
-    except OSError:
-        return "0.0.0"
+_DOCKER_ERRORS = (DockerError, aiohttp.ClientError, OSError)
 
 
 def _container_name(name: str) -> str:
     return f"{CONTAINER_PREFIX}{name}"
-
-
-def _mount_source(path: str) -> str:
-    """Return the bind source form Docker Desktop's Linux API accepts for a host path."""
-    match = re.match(r"^([A-Za-z]):[\\/](.*)$", path)
-    if match:
-        drive = match.group(1).lower()
-        rest = match.group(2).replace("\\", "/").strip("/")
-        if not rest:
-            return f"/run/desktop/mnt/host/{drive}"
-        return f"/run/desktop/mnt/host/{drive}/{rest}"
-    if path.startswith("\\\\"):
-        return path.replace("\\", "/")
-    return path
-
-
-def _is_unreachable(exc: BaseException) -> bool:
-    if isinstance(exc, DockerError):
-        return getattr(exc, "status", None) == 900
-    return isinstance(exc, (aiohttp.ClientError, OSError, asyncio.TimeoutError))
-
-
-def _fail(
-    exc: BaseException,
-    *,
-    missing: str = "Sandbox not found",
-    action: str = "Docker request failed",
-) -> NoReturn:
-    """Map a Docker or transport exception to a safe ForgeError without host details."""
-    if isinstance(exc, ForgeError):
-        raise exc
-    if isinstance(exc, DockerError):
-        if getattr(exc, "status", None) == 404:
-            raise NotFound(missing) from None
-        if _is_unreachable(exc):
-            raise BackendDown("Docker is not reachable") from None
-        raise ForgeError(action) from None
-    if _is_unreachable(exc):
-        raise BackendDown("Docker is not reachable") from None
-    raise exc
-
-
-def _missing_archive(exc: DockerError, name: str) -> str:
-    message = getattr(exc, "message", "") or ""
-    if "No such container" in message:
-        return f"Sandbox {name} not found"
-    return "File not found"
-
-
-def _transport_of(inner: Any) -> Any:
-    response = getattr(inner, "_resp", None)
-    connection = getattr(response, "connection", None)
-    return getattr(connection, "transport", None)
 
 
 def _consume_task(task: asyncio.Task[Any]) -> None:
@@ -113,134 +48,13 @@ def _consume_task(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
-def _image_context(image_dir: Path) -> io.BytesIO:
-    if not image_dir.is_dir():
-        raise ForgeError("Sandbox image files are missing")
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        for path in sorted(image_dir.rglob("*")):
-            if path.is_file():
-                archive.add(path, arcname=path.relative_to(image_dir).as_posix())
-    buffer.seek(0)
-    return buffer
+def _has_home(container: Any) -> bool:
+    return any(mount.get("Destination") == HOME for mount in container["Mounts"])
 
 
-class _DockerStream:
-    """A Stream over one Docker exec session, with or without a TTY."""
-
-    def __init__(self, exec_instance: Any, inner: Any, tty: bool) -> None:
-        self._exec = exec_instance
-        self._inner = inner
-        self._tty = tty
-        self._buffer = bytearray()
-        self._eof = False
-        self._closed = False
-        self._started = False
-        self._exit_code: int | None = None
-
-    async def _ensure_started(self) -> None:
-        if self._started:
-            return
-        try:
-            # aiodocker starts the exec on the first stream use; an empty write triggers it.
-            await self._inner.write_in(b"")
-        except (DockerError, aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Sandbox stream failed")
-        self._started = True
-
-    async def read(self, size: int = 65536) -> bytes:
-        if size <= 0 or self._closed:
-            return b""
-        if not self._buffer:
-            data, _ = await self.read_tagged()
-            self._buffer.extend(data)
-        chunk = bytes(self._buffer[:size])
-        del self._buffer[:size]
-        return chunk
-
-    async def read_tagged(self) -> tuple[bytes, bool]:
-        while not self._closed and not self._eof:
-            try:
-                message = await self._inner.read_out()
-            except (DockerError, aiohttp.ClientError, OSError) as exc:
-                _fail(exc, action="Sandbox stream failed")
-            except RuntimeError:
-                raise ForgeError("Sandbox stream failed") from None
-            if message is None:
-                self._eof = True
-            elif message.data:
-                return bytes(message.data), message.stream == STDERR_STREAM
-        return b"", False
-
-    async def write(self, data: bytes) -> None:
-        if not data:
-            return
-        if self._closed:
-            raise ForgeError("Sandbox stream is closed")
-        try:
-            await self._inner.write_in(data)
-        except (DockerError, aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Sandbox stream write failed")
-        except RuntimeError:
-            raise ForgeError("Sandbox stream is closed") from None
-
-    async def write_eof(self) -> None:
-        if self._closed:
-            return
-        await self._ensure_started()
-        transport = _transport_of(self._inner)
-        if transport is None:
-            return
-        try:
-            if transport.can_write_eof():
-                transport.write_eof()
-                return
-        except (NotImplementedError, AttributeError, OSError, RuntimeError):
-            pass
-        try:
-            sock = transport.get_extra_info("socket")
-        except Exception:
-            sock = None
-        if sock is not None:
-            with contextlib.suppress(OSError, AttributeError):
-                sock.shutdown(socket.SHUT_WR)
-
-    async def resize(self, cols: int, rows: int) -> None:
-        if not self._tty or self._closed:
-            return
-        try:
-            await self._exec.resize(h=max(1, int(rows)), w=max(1, int(cols)))
-        except (DockerError, aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not resize the terminal")
-
-    async def wait(self) -> int:
-        if self._exit_code is not None:
-            return self._exit_code
-        while True:
-            try:
-                info = await self._exec.inspect()
-            except (DockerError, aiohttp.ClientError, OSError) as exc:
-                _fail(
-                    exc,
-                    missing="Exec session not found",
-                    action="Could not read the exec status",
-                )
-            if not info.get("Running"):
-                self._exit_code = int(info.get("ExitCode") or 0)
-                return self._exit_code
-            await asyncio.sleep(0.05)
-
-    async def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            await self._inner.close()
-        except Exception:
-            response = getattr(self._inner, "_resp", None)
-            if response is not None:
-                with contextlib.suppress(Exception):
-                    response.close()
+def _bounded(argv: list[str], timeout: float) -> list[str]:
+    """Docker cannot stop an exec, so the process ends itself soon after the caller gave up."""
+    return ["timeout", "-s", "KILL", str(math.ceil(timeout) + 1), *argv]
 
 
 class DockerBackend:
@@ -252,8 +66,11 @@ class DockerBackend:
         self._client_lock = asyncio.Lock()
         self._network_lock = asyncio.Lock()
         self._network_ready = False
-        self._image_dir = Path(__file__).resolve().parent / "image"
-        self.image = f"{IMAGE_REPOSITORY}:{_package_version()}"
+        # Sandbox -> the start for which the local network is blocked.
+        self._guarded: dict[str, str] = {}
+        self._guard_lock = asyncio.Lock()
+        self._image = SandboxImage()
+        self.image = self._image.name
 
     async def _get_client(self) -> Docker:
         if self._docker is not None:
@@ -275,46 +92,15 @@ class DockerBackend:
         except Exception:
             return False
 
-    async def _image_exists(self, client: Docker) -> bool:
-        try:
-            await client.images.inspect(self.image)
-            return True
-        except DockerError as exc:
-            if getattr(exc, "status", None) == 404:
-                return False
-            _fail(exc, action="Could not check the sandbox image")
-        except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not check the sandbox image")
-
     async def image_ready(self) -> bool:
         client = await self._get_client()
-        return await self._image_exists(client)
+        return await self._image.exists(client)
 
     async def build_image(self) -> None:
-        client = await self._get_client()
-        archive = await asyncio.to_thread(_image_context, self._image_dir)
-        try:
-            result = await client.images.build(
-                fileobj=archive,
-                encoding="gzip",
-                path_dockerfile="Dockerfile",
-                tag=self.image,
-                rm=True,
-                forcerm=True,
-                pull=False,
-                stream=False,
-            )
-        except DockerError as exc:
-            if _is_unreachable(exc):
-                raise BackendDown("Docker is not reachable") from None
-            raise ForgeError("Sandbox image build failed") from None
-        except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Sandbox image build failed")
-        if isinstance(result, list) and any(
-            isinstance(item, dict) and (item.get("error") or item.get("errorDetail"))
-            for item in result
-        ):
-            raise ForgeError("Sandbox image build failed")
+        await self._image.build(await self._get_client())
+
+    def build_log(self) -> str:
+        return self._image.log()
 
     async def _ensure_network(self, client: Docker) -> None:
         if self._network_ready:
@@ -335,85 +121,19 @@ class DockerBackend:
             except DockerError as exc:
                 # Another caller, in this process or another, may have created it first.
                 if getattr(exc, "status", None) != 409:
-                    _fail(exc, action="Could not create the sandbox network")
+                    fail(exc, action="Could not create the sandbox network")
             except (aiohttp.ClientError, OSError) as exc:
-                _fail(exc, action="Could not create the sandbox network")
+                fail(exc, action="Could not create the sandbox network")
             self._network_ready = True
-
-    def _container_config(self, sandbox: Sandbox) -> dict[str, Any]:
-        limits: Limits = sandbox.limits
-        if sandbox.mount is not None:
-            mount = {
-                "Type": "bind",
-                "Source": _mount_source(sandbox.mount),
-                "Target": "/workspace",
-            }
-        else:
-            mount = {
-                "Type": "volume",
-                "Source": f"{VOLUME_PREFIX}{sandbox.name}",
-                "Target": "/workspace",
-            }
-        host_config = {
-            "Init": True,
-            "NetworkMode": NETWORK_NAME if sandbox.network else "none",
-            "CapDrop": ["ALL"],
-            "SecurityOpt": ["no-new-privileges:true"],
-            "Privileged": False,
-            "PublishAllPorts": False,
-            "NanoCpus": int(limits.cpus * 1_000_000_000),
-            "Memory": limits.memory_mb * 1024 * 1024,
-            "PidsLimit": limits.pids,
-            "Mounts": [mount],
-        }
-        return {
-            "Image": self.image,
-            "Cmd": ["sleep", "infinity"],
-            "User": "1000:1000",
-            "WorkingDir": "/workspace",
-            "Labels": {SANDBOX_LABEL: "1"},
-            "HostConfig": host_config,
-        }
-
-    def _folder_config(self, folder: str) -> dict[str, Any]:
-        return {
-            "Image": self.image,
-            "Cmd": ["/bin/sh", "-c", _OWN_EMPTY_FOLDER],
-            "User": "0:0",
-            "WorkingDir": "/",
-            "HostConfig": {
-                "NetworkMode": "none",
-                "CapDrop": ["ALL"],
-                "CapAdd": ["CHOWN"],
-                "SecurityOpt": ["no-new-privileges:true"],
-                "Mounts": [
-                    {
-                        "Type": "bind",
-                        "Source": _mount_source(folder),
-                        "Target": "/folder",
-                        "BindOptions": {"CreateMountpoint": True},
-                    }
-                ],
-            },
-        }
 
     async def _prepare_folder(self, client: Docker, folder: str) -> None:
         """Make a missing host folder and give a new or empty one to the sandbox user."""
-        try:
-            helper = await client.containers.create(self._folder_config(folder))
-            try:
-                await helper.start()
-                await asyncio.wait_for(helper.wait(), FOLDER_TIMEOUT)
-            finally:
-                await helper.delete(force=True)
-        except DockerError as exc:
-            _fail(exc, action="Could not make the folder on the server")
-        except (aiohttp.ClientError, OSError) as exc:  # TimeoutError is an OSError
-            _fail(exc, action="Could not make the folder on the server")
+        config = helper_config(self.image, OWN_EMPTY_FOLDER, mounts=[folder_mount(folder, "/folder")], caps=["CHOWN"])
+        await run_helper(client, config, "Could not make the folder on the server")
 
     async def create(self, sandbox: Sandbox) -> None:
         client = await self._get_client()
-        if not await self._image_exists(client):
+        if not await self._image.exists(client):
             raise NotFound("Sandbox image is not built; build it first")
         if sandbox.network:
             await self._ensure_network(client)
@@ -421,28 +141,113 @@ class DockerBackend:
             await self._prepare_folder(client, sandbox.mount)
         try:
             await client.containers.create(
-                self._container_config(sandbox), name=_container_name(sandbox.name)
+                sandbox_config(sandbox, self.image), name=_container_name(sandbox.name)
             )
         except DockerError as exc:
             if getattr(exc, "status", None) == 409:
                 raise Exists(f"Sandbox {sandbox.name} already exists") from None
             if getattr(exc, "status", None) == 404:
                 raise NotFound("Sandbox image is not built; build it first") from None
-            _fail(exc, action="Could not create sandbox")
+            fail(exc, action="Could not create sandbox")
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not create sandbox")
+            fail(exc, action="Could not create sandbox")
+
+    async def _find(self, client: Docker, container_name: str) -> Any | None:
+        try:
+            return await client.containers.get(container_name)
+        except DockerError as exc:
+            if getattr(exc, "status", None) == 404:
+                return None
+            fail(exc, action="Could not inspect sandbox")
+        except (aiohttp.ClientError, OSError) as exc:
+            fail(exc, action="Could not inspect sandbox")
+
+    async def _finish_rebuild(self, client: Docker, name: str) -> Any | None:
+        """Clean up after a rebuild that was cut off; answers the container to go on with."""
+        current = await self._find(client, _container_name(name))
+        old = await self._find(client, f"{OLD_PREFIX}{name}")
+        if old is None:
+            return current
+        if current is None:
+            await old.rename(_container_name(name))
+            return old
+        await old.delete(force=True)
+        return current
+
+    async def rebuild(self, sandbox: Sandbox) -> None:
+        client = await self._get_client()
+        name = sandbox.name
+        if not await self._image.exists(client):
+            raise NotFound("Sandbox image is not built; build it first")
+        try:
+            current = await self._finish_rebuild(client, name)
+            if current is not None:
+                if current["State"]["Running"]:
+                    await current.stop(t=5)
+                if not _has_home(current):
+                    await docker_storage.move_home(client, current, name)
+                await current.rename(f"{OLD_PREFIX}{name}")
+            try:
+                await self.create(sandbox)
+            except BaseException:
+                if current is not None:
+                    await current.rename(_container_name(name))
+                raise
+            self._guarded.pop(name, None)
+            if current is not None:
+                await current.delete(force=True)
+        except _DOCKER_ERRORS as exc:
+            fail(exc, action="Could not rebuild the sandbox")
+
+    async def outdated(self, name: str) -> bool:
+        client = await self._get_client()
+        container = await self._container(client, name)
+        if not _has_home(container):
+            return True
+        try:
+            image = await client.images.inspect(self.image)
+        except _DOCKER_ERRORS:
+            return False  # there is nothing to rebuild from
+        return container["Image"] != image["Id"]
+
+    async def set_limits(self, name: str, limits: Limits) -> None:
+        client = await self._get_client()
+        try:
+            await client._query_json(
+                f"containers/{_container_name(name)}/update", method="POST", data=limit_config(limits)
+            )
+        except _DOCKER_ERRORS as exc:
+            fail(exc, missing=f"Sandbox {name} not found", action="Docker refused these limits")
+
+    async def usage(self, name: str) -> Usage | None:
+        client = await self._get_client()
+        container = await self._container(client, name)
+        try:
+            found = await container.stats(stream=False)
+        except _DOCKER_ERRORS as exc:
+            fail(exc, action="Could not read the use of the sandbox")
+        return read_usage(found[0]) if found else None
+
+    async def backup(self, sandbox: Sandbox, folder: str, file: str, keep: int) -> None:
+        await docker_storage.save(await self._get_client(), self.image, sandbox, folder, file, keep)
+
+    async def backups(self, name: str, folder: str) -> list[Backup]:
+        return await docker_storage.find(await self._get_client(), self.image, name, folder)
+
+    async def restore(self, sandbox: Sandbox, folder: str, file: str) -> None:
+        await docker_storage.load(await self._get_client(), self.image, sandbox, folder, file)
 
     async def _container(self, client: Docker, name: str) -> Any:
         try:
             return await client.containers.get(_container_name(name))
         except DockerError as exc:
-            _fail(
+            fail(
                 exc,
                 missing=f"Sandbox {name} not found",
                 action="Could not inspect sandbox",
             )
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not inspect sandbox")
+            fail(exc, action="Could not inspect sandbox")
 
     async def start(self, name: str) -> None:
         client = await self._get_client()
@@ -450,13 +255,13 @@ class DockerBackend:
         try:
             await container.start()
         except DockerError as exc:
-            _fail(
+            fail(
                 exc,
                 missing=f"Sandbox {name} not found",
                 action="Could not start sandbox",
             )
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not start sandbox")
+            fail(exc, action="Could not start sandbox")
 
     async def stop(self, name: str) -> None:
         client = await self._get_client()
@@ -464,48 +269,31 @@ class DockerBackend:
         try:
             await container.stop(t=5)
         except DockerError as exc:
-            _fail(
+            fail(
                 exc,
                 missing=f"Sandbox {name} not found",
                 action="Could not stop sandbox",
             )
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not stop sandbox")
+            fail(exc, action="Could not stop sandbox")
 
     async def delete(self, name: str) -> None:
         client = await self._get_client()
-        try:
-            container = await client.containers.get(_container_name(name))
-        except DockerError as exc:
-            if getattr(exc, "status", None) != 404:
-                _fail(exc, action="Could not delete sandbox")
-        except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not delete sandbox")
-        else:
+        for container_name in (_container_name(name), f"{OLD_PREFIX}{name}"):
+            container = await self._find(client, container_name)
+            if container is None:
+                continue
             try:
                 await container.delete(force=True)
             except DockerError as exc:
                 if getattr(exc, "status", None) != 404:
-                    _fail(exc, action="Could not delete sandbox")
+                    fail(exc, action="Could not delete sandbox")
             except (aiohttp.ClientError, OSError) as exc:
-                _fail(exc, action="Could not delete sandbox")
-
-        # Only the named workspace volume is removed; a bind-mounted host folder is never touched.
-        try:
-            volume = await client.volumes.get(f"{VOLUME_PREFIX}{name}")
-        except DockerError as exc:
-            if getattr(exc, "status", None) != 404:
-                _fail(exc, action="Could not delete the sandbox volume")
-        except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not delete the sandbox volume")
-        else:
-            try:
-                await volume.delete()
-            except DockerError as exc:
-                if getattr(exc, "status", None) != 404:
-                    _fail(exc, action="Could not delete the sandbox volume")
-            except (aiohttp.ClientError, OSError) as exc:
-                _fail(exc, action="Could not delete the sandbox volume")
+                fail(exc, action="Could not delete sandbox")
+        self._guarded.pop(name, None)
+        # Only the volumes of this sandbox go; a bind-mounted host folder is never touched.
+        for prefix in (VOLUME_PREFIX, HOME_PREFIX):
+            await docker_storage.delete_volume(client, f"{prefix}{name}")
 
     async def state(self, name: str) -> str:
         client = await self._get_client()
@@ -515,12 +303,25 @@ class DockerBackend:
         except DockerError as exc:
             if getattr(exc, "status", None) == 404:
                 return "missing"
-            _fail(exc, action="Could not inspect sandbox")
+            fail(exc, action="Could not inspect sandbox")
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not inspect sandbox")
+            fail(exc, action="Could not inspect sandbox")
         return "running" if info.get("State", {}).get("Running") else "stopped"
 
-    async def open_stream(self, name: str, argv: list[str], tty: bool = False) -> _DockerStream:
+    async def _guard(self, client: Docker, name: str) -> None:
+        """Block the local network once for each start, before any process of the caller runs."""
+        container = await self._container(client, name)
+        started = container["State"]["StartedAt"]
+        async with self._guard_lock:
+            if self._guarded.get(name) == started:
+                return
+            config = helper_config(
+                self.image, BLOCK_LAN, caps=["NET_ADMIN"], network=f"container:{container['Id']}"
+            )
+            await run_helper(client, config, "Could not block the local network; build the sandbox image again")
+            self._guarded[name] = started
+
+    async def open_stream(self, name: str, argv: list[str], tty: bool = False) -> DockerStream:
         client = await self._get_client()
         container = await self._container(client, name)
         try:
@@ -530,23 +331,26 @@ class DockerBackend:
         except DockerError as exc:
             if getattr(exc, "status", None) == 409:
                 raise ForgeError(f"Sandbox {name} is not running") from None
-            _fail(
+            fail(
                 exc,
                 missing=f"Sandbox {name} not found",
                 action="Could not start a sandbox process",
             )
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not start a sandbox process")
-        stream = _DockerStream(exec_instance, exec_instance.start(), tty)
+            fail(exc, action="Could not start a sandbox process")
+        # After the exec is made: it belongs to this start and cannot outlive it.
+        if container["Config"]["Labels"].get(LAN_LABEL) == "off":
+            await self._guard(client, name)
+        stream = DockerStream(exec_instance, exec_instance.start(), tty)
         try:
-            await stream._ensure_started()
+            await stream.ensure_started()
         except BaseException:
             with contextlib.suppress(Exception):
                 await stream.close()
             raise
         return stream
 
-    async def _run_exec(self, stream: _DockerStream, stdin: bytes) -> ExecResult:
+    async def _run_exec(self, stream: DockerStream, stdin: bytes) -> ExecResult:
         async def feed() -> None:
             if stdin:
                 await stream.write(stdin)
@@ -563,7 +367,7 @@ class DockerBackend:
         return ExecResult(exit_code=exit_code, output=output)
 
     @staticmethod
-    async def _read_exec_output(stream: _DockerStream) -> bytes:
+    async def _read_exec_output(stream: DockerStream) -> bytes:
         chunks: list[bytes] = []
         total = 0
         while True:
@@ -584,13 +388,12 @@ class DockerBackend:
         stdin: bytes = b"",
         timeout: float = 60,
     ) -> ExecResult:
-        stream: _DockerStream | None = None
+        stream: DockerStream | None = None
         try:
             async with asyncio.timeout(timeout):
-                stream = await self.open_stream(name, argv, tty=False)
+                stream = await self.open_stream(name, _bounded(argv, timeout), tty=False)
                 return await self._run_exec(stream, stdin)
         except TimeoutError:
-            # shortcut: the process keeps running; the exec PID is a host PID, so kill from inside when it matters.
             raise ForgeError("Command timed out") from None
         finally:
             if stream is not None:
@@ -604,10 +407,10 @@ class DockerBackend:
             await container.put_archive(path, tar)
         except DockerError as exc:
             if getattr(exc, "status", None) == 404:
-                raise NotFound(_missing_archive(exc, name)) from None
-            _fail(exc, action="Could not write files into the sandbox")
+                raise NotFound(missing_archive(exc, name)) from None
+            fail(exc, action="Could not write files into the sandbox")
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not write files into the sandbox")
+            fail(exc, action="Could not write files into the sandbox")
 
     async def get_archive(self, name: str, path: str, max_bytes: int) -> bytes:
         client = await self._get_client()
@@ -632,10 +435,10 @@ class DockerBackend:
             raise
         except DockerError as exc:
             if getattr(exc, "status", None) == 404:
-                raise NotFound(_missing_archive(exc, name)) from None
-            _fail(exc, action="Could not read files from the sandbox")
+                raise NotFound(missing_archive(exc, name)) from None
+            fail(exc, action="Could not read files from the sandbox")
         except (aiohttp.ClientError, OSError) as exc:
-            _fail(exc, action="Could not read files from the sandbox")
+            fail(exc, action="Could not read files from the sandbox")
         return b"".join(chunks)
 
     async def close(self) -> None:

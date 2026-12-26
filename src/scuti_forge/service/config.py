@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scuti_forge import BackupPlan
 from scuti_tool_common.runtime import Config, LiveSettings, Setting
 
 
@@ -24,6 +25,10 @@ class Settings:
     memory_mb: int = 4096
     pids: int = 512
     idle_minutes: int = 30
+    backup_folder: str = ""
+    backup_hours: int = 0
+    backup_keep: int = 7
+    link_domain: str = ""
 
     def __post_init__(self) -> None:
         if self.public_port is None:
@@ -78,6 +83,16 @@ def schema(base: Settings) -> list[Setting]:
         Setting("pids", "Default process limit per sandbox", "int", base.pids, minimum=16, maximum=1000000),
         Setting("idle_minutes", "Default idle stop (minutes)", "int", base.idle_minutes, minimum=0, maximum=100000,
                 help="Stop a sandbox after this many idle minutes. 0 never stops."),
+        Setting("backup_folder", "Backup folder", "text", base.backup_folder,
+                help="A folder on the server, apart from the folders of sandboxes. Backups hold the sign-ins and "
+                     "secrets of a sandbox. Empty turns backups off."),
+        Setting("backup_hours", "Hours between backups", "int", base.backup_hours, minimum=0, maximum=8760,
+                help="0 makes backups only when you ask for one."),
+        Setting("backup_keep", "Backups to keep per sandbox", "int", base.backup_keep, minimum=1, maximum=1000,
+                help="Each new backup deletes the oldest ones above this number."),
+        Setting("link_domain", "Domain for web app links", "text", base.link_domain,
+                help="Lets other devices open web apps. All names below it must lead to this server, such as "
+                     "192-168-1-5.sslip.io for the address 192.168.1.5. Empty: links work only on the server itself."),
     ]
 
 
@@ -93,11 +108,19 @@ FIELDS = {
     "memory_mb": ("memory_mb", int),
     "pids": ("pids", int),
     "idle_minutes": ("idle_minutes", int),
+    "backup_folder": ("backup_folder", str),
+    "backup_hours": ("backup_hours", int),
+    "backup_keep": ("backup_keep", int),
+    "link_domain": ("link_domain", lambda text: str(text).strip().strip(".").lower()),
 }
 
 
 def live(base: Settings, config: Config) -> Any:
     return LiveSettings(base, config, FIELDS)
+
+
+def backup_plan(settings: Any) -> BackupPlan:
+    return BackupPlan(settings.backup_folder, int(settings.backup_hours), int(settings.backup_keep))
 
 
 def apply_settings(forge: Any, settings: Any) -> None:

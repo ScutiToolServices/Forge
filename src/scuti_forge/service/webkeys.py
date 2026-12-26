@@ -5,9 +5,14 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import time
 from pathlib import Path
+
+from scuti_forge import Invalid
+
+DOMAIN_RE = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
 
 
 class WebKeys:
@@ -62,5 +67,7 @@ class WebKeys:
         return time.time() < expires
 
 
-def web_url(name: str, port: int, public_port: int, key: str) -> str:
-    return f"http://p{port}-{name}.localhost:{public_port}/?forge_key={key}"
+def web_url(name: str, port: int, public_port: int, key: str, domain: str = "") -> str:
+    if domain and DOMAIN_RE.fullmatch(domain) is None:
+        raise Invalid("The domain for web app links in Settings is not valid")
+    return f"http://p{port}-{name}.{domain or 'localhost'}:{public_port}/?forge_key={key}"

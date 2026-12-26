@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import asdict
 from typing import Any, Callable
 
 from mcp.server.fastmcp import FastMCP
@@ -12,7 +13,7 @@ from scuti_forge import Forge, Invalid, NotFound
 from scuti_tool_common.admin_auth import AdminAuth, AttemptGate, AuthError
 
 from .access import KeyStore, can_use
-from .api import MAX_UPLOAD_BYTES, get_accessible, parse_create, read_body, read_json, sandbox_dict
+from .api import MAX_UPLOAD_BYTES, get_accessible, parse_create, parse_limits, read_body, read_json, sandbox_dict
 from .config import apply_settings
 from .webkeys import WebKeys, web_url
 
@@ -67,7 +68,7 @@ def register_admin(
     @route("/forge/admin/sandboxes/{name}", ["PATCH", "DELETE"])
     async def admin_sandbox(request: Request) -> Response:
         name = request.path_params["name"]
-        await get_accessible(forge, "admin", name)
+        sandbox = await get_accessible(forge, "admin", name)
         if request.method == "DELETE":
             await forge.delete(name)
             return JSONResponse({"ok": True})
@@ -82,8 +83,49 @@ def register_admin(
             if not isinstance(grants, list) or not all(isinstance(grant, str) for grant in grants):
                 raise Invalid("invalid grants")
             kwargs["grants"] = tuple(grants)
+        if any(key in data for key in ("cpus", "memory_mb", "pids")):
+            kwargs["limits"] = parse_limits(data, sandbox.limits)
+        for key in ("network", "lan"):
+            if key in data:
+                if not isinstance(data[key], bool):
+                    raise Invalid("invalid network setting")
+                kwargs[key] = data[key]
         updated = await forge.update(name, **kwargs)
         return JSONResponse(sandbox_dict(updated))
+
+    @route("/forge/admin/sandboxes/{name}/now", ["GET"])
+    async def admin_now(request: Request) -> Response:
+        name = request.path_params["name"]
+        now = await forge.look(name)
+        work = forge.upkeep.work(name)
+        return JSONResponse({
+            **now,
+            "usage": asdict(now["usage"]) if now["usage"] else None,
+            "work": asdict(work) if work else None,
+        })
+
+    @route("/forge/admin/sandboxes/{name}/rebuild", ["POST"])
+    async def admin_rebuild(request: Request) -> Response:
+        await forge.upkeep.rebuild(request.path_params["name"])
+        return JSONResponse({"ok": True}, status_code=202)
+
+    @route("/forge/admin/sandboxes/{name}/backups", ["GET", "POST"])
+    async def admin_backups(request: Request) -> Response:
+        name = request.path_params["name"]
+        if request.method == "GET":
+            return JSONResponse({"backups": [asdict(one) for one in await forge.upkeep.backups(name)]})
+        await forge.upkeep.backup(name)
+        return JSONResponse({"ok": True}, status_code=202)
+
+    @route("/forge/admin/sandboxes/{name}/restore", ["POST"])
+    async def admin_restore(request: Request) -> Response:
+        data = await read_json(request)
+        await forge.upkeep.restore(request.path_params["name"], data.get("file"))
+        return JSONResponse({"ok": True}, status_code=202)
+
+    @route("/forge/admin/build-log", ["GET"])
+    async def admin_build_log(request: Request) -> Response:
+        return JSONResponse({"log": forge.backend.build_log()})
 
     @route("/forge/admin/sandboxes/{name}/start", ["POST"])
     async def admin_start(request: Request) -> Response:
@@ -108,7 +150,7 @@ def register_admin(
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             raise Invalid("invalid port")
         key = web_keys.make(name, port)
-        return JSONResponse({"url": web_url(name, port, settings.public_port, key)})
+        return JSONResponse({"url": web_url(name, port, settings.public_port, key, settings.link_domain)})
 
     @route("/forge/admin/sandboxes/{name}/upload", ["POST"])
     async def admin_upload(request: Request) -> Response:

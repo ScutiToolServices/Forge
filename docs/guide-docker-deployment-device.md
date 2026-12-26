@@ -43,4 +43,4 @@ sudo chown -R "$USER" . && git init -q -b live && git remote add origin https://
 
 ## Problems
 
-See [Problems](guide-docker-same-device.md#problems). Web app links use `*.localhost`, so they do not work from another device.
+See [Problems](guide-docker-same-device.md#problems). Web app links use `*.localhost`, which leads another device to itself: use the SSH command the page shows, or set **Domain for web app links** in **Settings**.

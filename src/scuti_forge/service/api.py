@@ -14,7 +14,7 @@ from starlette.responses import JSONResponse, Response
 from scuti_forge import Forge, Invalid, JobStatus, Limits, NotFound, Sandbox
 from scuti_tool_common.tokens import TokenStore
 
-from .access import can_use
+from .access import can_manage, can_use
 from .config import apply_settings
 
 MAX_JSON_BYTES = 1024 * 1024
@@ -109,6 +109,8 @@ def sandbox_dict(sandbox: Sandbox) -> dict[str, Any]:
         "mount": sandbox.mount,
         "grants": list(sandbox.grants),
         "state": sandbox.state,
+        "lan": sandbox.lan,
+        "backed_up": sandbox.backed_up,
     }
 
 
@@ -142,6 +144,13 @@ async def get_accessible(forge: Forge, owner: str, name: str) -> Sandbox:
     return sandbox
 
 
+async def get_managed(forge: Forge, owner: str, name: str) -> Sandbox:
+    sandbox = await get_accessible(forge, owner, name)
+    if not can_manage(owner, sandbox):
+        raise RequestError(403, "Only the owner can delete this sandbox")
+    return sandbox
+
+
 def _positive_number(value: Any, integer: bool) -> float | int:
     if integer:
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -156,6 +165,15 @@ def _positive_number(value: Any, integer: bool) -> float | int:
     if not math.isfinite(number) or number < 0.01:
         raise Invalid("invalid limits")
     return number
+
+
+def parse_limits(data: dict[str, Any], base: Any) -> Limits:
+    """The limits named in the body, the rest from `base`."""
+    return Limits(
+        cpus=_positive_number(data.get("cpus", base.cpus), integer=False),
+        memory_mb=_positive_number(data.get("memory_mb", base.memory_mb), integer=True),
+        pids=_positive_number(data.get("pids", base.pids), integer=True),
+    )
 
 
 def parse_create(data: dict[str, Any], settings: Any, *, admin: bool) -> dict[str, Any]:
@@ -173,18 +191,19 @@ def parse_create(data: dict[str, Any], settings: Any, *, admin: bool) -> dict[st
     network = data.get("network", True)
     if not isinstance(network, bool):
         raise Invalid("invalid network setting")
-    cpus = _positive_number(data.get("cpus", settings.cpus), integer=False)
-    memory_mb = _positive_number(data.get("memory_mb", settings.memory_mb), integer=True)
-    pids = _positive_number(data.get("pids", settings.pids), integer=True)
+    lan = data.get("lan", True)
+    if not isinstance(lan, bool):
+        raise Invalid("invalid network setting")
+    limits = parse_limits(data, settings)
     idle_minutes = data.get("idle_minutes", settings.idle_minutes)
     if isinstance(idle_minutes, bool) or not isinstance(idle_minutes, int) or idle_minutes < 0:
         raise Invalid("invalid idle_minutes")
     if not admin:
         default_idle = int(settings.idle_minutes)
         if (
-            cpus > settings.cpus
-            or memory_mb > settings.memory_mb
-            or pids > settings.pids
+            limits.cpus > settings.cpus
+            or limits.memory_mb > settings.memory_mb
+            or limits.pids > settings.pids
             or (default_idle != 0 and (idle_minutes == 0 or idle_minutes > default_idle))
         ):
             raise Invalid("requested limits exceed the service defaults")
@@ -205,7 +224,8 @@ def parse_create(data: dict[str, Any], settings: Any, *, admin: bool) -> dict[st
         "name": name,
         "owner": owner,
         "network": network,
-        "limits": Limits(cpus=cpus, memory_mb=memory_mb, pids=pids),
+        "lan": lan,
+        "limits": limits,
         "idle_minutes": idle_minutes,
         "mount": mount,
     }
@@ -228,6 +248,7 @@ def register_api(mcp: FastMCP, *, forge: Forge, tokens: TokenStore, settings: An
             name=args["name"],
             owner=owner,
             network=args["network"],
+            lan=args["lan"],
             limits=args["limits"],
             idle_minutes=args["idle_minutes"],
             mount=None,
@@ -241,7 +262,7 @@ def register_api(mcp: FastMCP, *, forge: Forge, tokens: TokenStore, settings: An
         if request.method == "GET":
             sandbox = await get_accessible(forge, owner, name)
             return JSONResponse(sandbox_dict(sandbox))
-        await get_accessible(forge, owner, name)
+        await get_managed(forge, owner, name)
         await forge.delete(name)
         return JSONResponse({"ok": True})
 
