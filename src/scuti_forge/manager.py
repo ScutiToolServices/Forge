@@ -175,7 +175,12 @@ class Forge:
         await self._runner.record(name)
         self._runner.check_open(name)
         await self.backend.start(name)
+        self.phone.retry_now(name)
         self._runner.touch(name)
+
+    async def restart(self, name: str) -> None:
+        await self.stop(name)
+        await self.start(name)
 
     async def stop(self, name: str) -> None:
         await self._runner.record(name)
