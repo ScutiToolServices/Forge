@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useApi } from '../api/api'
-import type { PhoneApp, PhoneAppName } from '../api/api'
+import type { PhoneApp, PhoneAppName, PhoneDevice } from '../api/api'
 import { errorText, relative } from '../lib/format'
 import { usePoll } from '../lib/usePoll'
 import { forgeAddress } from '../lib/setup'
 import AlertBox from '../ui/AlertBox.vue'
 import CodeBlock from '../ui/CodeBlock.vue'
+import ConfirmDialog from '../ui/ConfirmDialog.vue'
+import Icon from '../ui/Icon.vue'
 import InputGroup from '../ui/InputGroup.vue'
 import QrCode from '../ui/QrCode.vue'
 import { press } from '../ui/usePress'
@@ -40,6 +42,26 @@ const { data: clients, error: clientError, restart: refreshClients } = usePoll(
 )
 watch(step, () => { if (props.app === 'codex') void refreshClients() })
 const devices = computed(() => props.app === 'codex' ? clients.value : props.now?.devices)
+const selected = ref<PhoneDevice>()
+const removing = computed({
+  get: () => !!selected.value,
+  set: (open) => { if (!open) selected.value = undefined },
+})
+const action = computed(() => props.app === 'codex' ? 'Unpair' : 'Remove record')
+const paired = computed(() => props.now?.paired && (props.app !== 'codex' || clients.value?.length !== 0))
+
+async function removeDevice() {
+  const device = selected.value
+  if (!device) return
+  await api.removeDevice(props.sandbox, props.app, device.ref)
+  if (props.app === 'codex') {
+    clients.value = clients.value?.filter(client => client.ref !== device.ref)
+    await refreshClients()
+  } else {
+    emit('changed')
+  }
+}
+
 const idle = computed(() => step.value === 'off' || step.value === 'failed')
 const answer = ref('')
 const error = ref('')
@@ -82,7 +104,7 @@ function send(event: Event) {
   <section class="app" :aria-labelledby="`${id}-title`">
     <header>
       <h3 :id="`${id}-title`" class="grow">{{ text.title }}</h3>
-      <span v-if="now?.paired" class="state positive" role="status">Paired</span>
+      <span v-if="paired" class="state positive" role="status">Paired</span>
       <span v-else-if="step === 'on' && app !== 'bridge'" class="state positive" role="status">On</span>
       <a v-if="app === 'bridge'" class="secondary" :href="bridge" target="_blank" rel="noopener noreferrer">Open</a>
       <button v-else-if="!now" class="secondary" type="button" disabled>Turn on</button>
@@ -119,10 +141,16 @@ function send(event: Event) {
         <p v-else-if="!devices" class="small muted" role="status">Checking devices…</p>
         <p v-else-if="!devices.length" class="small muted">{{ app === 'codex' ? 'No paired devices.' : 'No links opened since Forge started.' }}</p>
         <ul v-else class="list-group">
-          <li v-for="(device, index) in devices" :key="index">
-            <span class="grow">{{ device.name }}</span>
+          <li v-for="device in devices" :key="device.ref">
+            <button v-if="device.ref" type="button" class="row-open grow" aria-haspopup="dialog"
+              :aria-label="`${action} for ${device.name}`" @click="selected = device">{{ device.name }}</button>
+            <span v-else class="grow">{{ device.name }}</span>
             <span class="state" :class="{ positive: device.online }">{{ device.online ? 'Online (estimated)' : 'Status unknown' }}</span>
             <span v-if="device.seen" class="small muted">{{ app === 'codex' ? 'Seen' : 'Opened' }} {{ relative(device.seen) }}</span>
+            <button v-if="device.ref" type="button" class="icon-button error" aria-haspopup="dialog"
+              :aria-label="`${action} for ${device.name}`" :title="action" @click="selected = device">
+              <Icon name="trash" />
+            </button>
           </li>
         </ul>
         <p v-if="devices?.length && app === 'codex'" class="small muted">Online means Codex saw activity in the last minute.</p>
@@ -137,7 +165,7 @@ function send(event: Event) {
       </div>
       <p v-else-if="app !== 'codex' || now.code">{{ text.where }}</p>
       <p v-if="now.paired && app !== 'codex'" class="small muted">Link opened. Sign in on that device to finish connecting.</p>
-      <button v-if="!scan && !now.code" class="secondary pair" type="button" :disabled="busy" :data-widest="'Creating…\nReady\nGet pairing code\nAdd another device'" @click="pair">{{ now.paired ? 'Add another device' : 'Get pairing code' }}</button>
+      <button v-if="!scan && !now.code" class="secondary pair" type="button" :disabled="busy" :data-widest="'Creating…\nReady\nGet pairing code\nAdd another device'" @click="pair">{{ paired ? 'Add another device' : 'Get pairing code' }}</button>
       <div v-if="app === 'claude'" class="steps">
         <p><strong>On every other device:</strong></p>
         <ol>
@@ -160,6 +188,10 @@ function send(event: Event) {
       <progress class="progress" :aria-label="`Turning on ${text.title}`" />
     </template>
     <p v-if="error" :id="`${id}-error`" class="field-error" role="alert">{{ error }}</p>
+    <ConfirmDialog v-model:open="removing" :title="`${action}?`" :action="action" :work="removeDevice">
+      <template v-if="app === 'codex'">“{{ selected?.name }}” will lose Codex access to {{ sandbox }} until you pair it again.</template>
+      <template v-else>Remove “{{ selected?.name }}” from Forge’s scan history. This device stays signed in to {{ text.title }}.</template>
+    </ConfirmDialog>
   </section>
 </template>
 
@@ -170,11 +202,17 @@ header, .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px
 h3, h4, p { margin: 0; }
 .devices { display: grid; gap: 6px; min-width: 0; }
 .devices .list-group { border: 0; }
-.devices li { flex-wrap: wrap; padding-inline: 0; }
+.devices .list-group > li { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.devices .list-group > li > button { width: auto; padding: 0; min-height: 0; }
+.devices .list-group > li > .icon-button { position: relative; width: 32px; }
+.devices li:has(.row-open:hover) { background: var(--hover); }
+.devices li:has(.row-open:active) { background: var(--pressed-bg); }
 .devices .grow { min-width: 0; font-weight: 600; }
 .devices li .small { text-align: end; }
 @media (max-width: 767px) {
-  .devices li .small { flex-basis: 100%; text-align: start; }
+  .devices .list-group > li { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; }
+  .devices .list-group > li > .icon-button { width: 44px; grid-column: 3; grid-row: 1 / span 2; }
+  .devices li .small { grid-column: 1 / 3; text-align: start; }
 }
 .answer > .input-group { flex: 1; min-width: 0; }
 .line { height: 18px; }

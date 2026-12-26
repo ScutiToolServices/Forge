@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -33,6 +34,7 @@ class Device:
     name: str
     seen: int | None
     online: bool | None = None
+    ref: str = ""
 
 
 def codex_devices(clients: list[dict]) -> list[Device]:
@@ -48,7 +50,9 @@ def codex_devices(clients: list[dict]) -> list[Device]:
             seen = None
         elif seen > 10**12:
             seen //= 1000
-        devices.append(Device(label[:100], seen, True if seen and 0 <= now - seen <= 60 else None))
+        client_id = client.get("clientId")
+        ref = hashlib.sha256(client_id.encode()).hexdigest() if isinstance(client_id, str) and client_id else ""
+        devices.append(Device(label[:100], seen, True if seen and 0 <= now - seen <= 60 else None, ref))
     return devices
 
 
@@ -141,6 +145,16 @@ class Phone:
             except ValueError:
                 pass
         raise ForgeError("Codex device list unavailable.")
+
+    async def unpair_codex(self, name: str, ref: str) -> None:
+        async with self._turning:
+            if (await self.look(name))["codex"].step != "on":
+                raise Invalid("Turn Codex on first.")
+            result = await self._runner.backend.exec(
+                name, ["/bin/sh", "-c", DEVICE_SCRIPT, "forge-phone", ref], timeout=15,
+            )
+            if result.exit_code != 0:
+                raise ForgeError("Could not unpair this device. Refresh the device list and try again.")
 
     async def pair_codex(self, name: str) -> None:
         async with self._turning:

@@ -93,6 +93,11 @@ def test_device_invitation_is_single_use(tmp_path):
         devices = client.get(phone, headers=admin).json()["bridge"]["devices"]
         assert len(devices) == 1 and devices[0]["name"] == "iPhone"
         assert "browser" not in devices[0]
+        path = phone + "/bridge/devices/" + devices[0]["ref"]
+        assert client.delete(path).status_code == 401
+        assert client.delete(path, headers=admin).status_code == 200
+        assert client.delete(path, headers=admin).status_code == 404
+        assert not client.get(phone, headers=admin).json()["bridge"]["devices"]
 
 
 def test_sharing_opens_and_closes_a_sandbox(tmp_path):

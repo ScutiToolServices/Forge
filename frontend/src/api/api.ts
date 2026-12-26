@@ -40,6 +40,7 @@ export interface SandboxNow {
 /** An app in the sandbox that a phone can use. */
 export type PhoneAppName = 'claude' | 'codex'
 export interface PhoneDevice {
+  ref: string
   name: string
   seen: number | null
   online: boolean | null
@@ -111,6 +112,7 @@ export interface Api {
   backUp(name: string): Promise<void>
   restore(name: string, file: string): Promise<void>
   listBackups(name: string): Promise<Backup[]>
+  removeDevice(name: string, app: PhoneAppName | 'bridge', ref: string): Promise<void>
   getCodexDevices(name: string): Promise<PhoneDevice[]>
   getPhone(name: string): Promise<Record<PhoneAppName | 'bridge', PhoneApp>>
   /** Only starts it; `getPhone` tells how it goes. */

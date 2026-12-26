@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import re
 import secrets
 import time
 from dataclasses import asdict
@@ -175,7 +177,7 @@ def register_admin(
                                  if label in request.headers.get("user-agent", "")), "Browser")
                     history = devices.setdefault(key, {})
                     history.pop(browser, None)
-                    history[browser] = Device(name, int(time.time()))
+                    history[browser] = Device(name, int(time.time()), ref=hashlib.sha256(token.encode()).hexdigest())
                     return Response(status_code=204)
         return JSONResponse({"error": "This link was used or expired."}, status_code=404)
 
@@ -183,6 +185,29 @@ def register_admin(
     async def codex_devices(request: Request) -> Response:
         clients = await forge.phone.codex_devices(request.path_params["name"])
         return JSONResponse([asdict(client) for client in clients], headers={"Cache-Control": "no-store"})
+
+    @route("/forge/admin/sandboxes/{name}/phone/{app}/devices/{ref}", ["DELETE"])
+    async def remove_device(request: Request) -> Response:
+        name, app, ref = (request.path_params[field] for field in ("name", "app", "ref"))
+        if not re.fullmatch(r"[0-9a-f]{64}", ref):
+            raise Invalid("Invalid device reference.")
+        if app == "codex":
+            await forge.phone.unpair_codex(name, ref)
+        elif app in ("claude", "bridge"):
+            sandbox = await forge.get(name)
+            key = (name, sandbox.created, app)
+            history = devices.get(key, {})
+            for browser, device in history.items():
+                if device.ref == ref:
+                    del history[browser]
+                    if not history and not invitations[key][0]:
+                        del invitations[key]
+                    break
+            else:
+                raise NotFound("Device record not found.")
+        else:
+            raise Invalid("unknown app")
+        return JSONResponse({"ok": True})
 
     @route("/forge/admin/sandboxes/{name}/phone/{app}/pair", ["POST"])
     async def pair_device(request: Request) -> Response:

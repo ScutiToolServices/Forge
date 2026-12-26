@@ -34,6 +34,31 @@ class PhoneBackend(FakeBackend):
         return ExecResult(0, json.dumps(self.found).encode() if looks else b"")
 
 
+def test_revoke_only_selected_codex_client(monkeypatch):
+    from types import ModuleType
+    from unittest.mock import MagicMock, Mock
+
+    socket = MagicMock()
+    responses = [
+        {}, {"environmentId": "sandbox"}, {"data": [{"clientId": "other"}, {"clientId": "chosen"}]}, {},
+    ]
+    socket.__iter__.return_value = iter(json.dumps({"id": i, "result": data})
+                                         for i, data in zip((1, 2, 3, 7), responses))
+    client = ModuleType("websockets.sync.client")
+    client.unix_connect = MagicMock()
+    client.unix_connect.return_value.__enter__.return_value = socket
+    monkeypatch.setitem(sys.modules, client.__name__, client)
+    monkeypatch.setattr(subprocess, "check_output", Mock(return_value=b'{"socketPath":"/tmp/control.sock"}'))
+    ref = codex_devices([{"clientId": "chosen"}])[0].ref
+    monkeypatch.setattr(sys, "argv", ["-", "devices", ref])
+    with pytest.raises(SystemExit) as done:
+        exec(CODEX_PROXY, {})
+    assert done.value.code is None
+    requests = [json.loads(call.args[0]) for call in socket.send.call_args_list]
+    assert requests[-1]["method"] == "remoteControl/client/revoke"
+    assert requests[-1]["params"] == {"environmentId": "sandbox", "clientId": "chosen"}
+
+
 def test_codex_device_activity(monkeypatch):
     monkeypatch.setattr("scuti_forge.phone.time.time", lambda: 1_800_000_000)
     devices = codex_devices([

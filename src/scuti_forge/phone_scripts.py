@@ -22,7 +22,7 @@ AWAKE_COMMAND = (
 
 # Use the desktop server's socket without taking ownership of its process.
 CODEX_PROXY = r'''
-import json, subprocess, sys
+import hashlib, json, subprocess, sys
 from websockets.sync.client import unix_connect
 
 def send(method, params=None, request_id=None):
@@ -58,6 +58,15 @@ with unix_connect(info["socketPath"], uri="ws://localhost/", open_timeout=5, clo
             if not page.get("nextCursor"):
                 break
             params["cursor"] = page["nextCursor"]
+        if len(sys.argv) > 2:
+            for client in clients:
+                client_id = client["clientId"]
+                if hashlib.sha256(client_id.encode()).hexdigest() == sys.argv[2]:
+                    send("remoteControl/client/revoke", {
+                        "environmentId": params["environmentId"], "clientId": client_id,
+                    }, 7)
+                    sys.exit()
+            sys.exit("Device no longer paired")
         print(json.dumps(clients))
         sys.exit()
     if action == "status":
@@ -77,7 +86,7 @@ with unix_connect(info["socketPath"], uri="ws://localhost/", open_timeout=5, clo
 
 DEVICE_SCRIPT = rf'''
 export PATH="$HOME/.local/bin:$PATH"
-PYTHONPATH="{FOLDER}/ws15" timeout 12 python3 - devices <<'PY'
+PYTHONPATH="{FOLDER}/ws15" timeout 12 python3 - devices "$@" <<'PY'
 {CODEX_PROXY}
 PY
 '''
