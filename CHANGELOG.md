@@ -12,6 +12,7 @@
 - A sandbox with “Internet only” no longer loses its network for some seconds after a quiet minute.
 - A sandbox shows its CPU, memory, processes, jobs and disk use, and the free disk of the server.
 - Web apps open from other devices, with an SSH command or with links through a domain set in Settings.
+- Pages keep their size while they load: the placeholders have the shape of what follows.
 - Progress of a rebuild, backup or restore stays in view under the name of the sandbox. The list of sandboxes can be collapsed.
 - Settings shows the log of the image build.
 - Commands and logs wrap long lines.
