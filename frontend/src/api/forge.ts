@@ -1,4 +1,4 @@
-import type { Api, Backup, Health, Sandbox, SandboxNow, Setting, SshKey, Token } from './api'
+import type { Api, Backup, Health, PhoneApp, PhoneAppName, Sandbox, SandboxNow, Setting, SshKey, Token } from './api'
 import { HttpClient } from './http'
 import type { RequestOptions } from './http'
 
@@ -56,6 +56,10 @@ export function forgeApi(onSessionEnd: () => void): Api {
     backUp: (name) => send(`${sandbox(name)}/backups`, { method: 'POST' }),
     restore: (name, file) => send(`${sandbox(name)}/restore`, { method: 'POST', body: { file } }),
     listBackups: async (name) => (await send<{ backups: Backup[] }>(`${sandbox(name)}/backups`, { slow: true })).backups,
+    getPhone: (name) => send<Record<PhoneAppName, PhoneApp>>(`${sandbox(name)}/phone`),
+    startPhone: (name, app) => send(`${sandbox(name)}/phone/${app}`, { method: 'POST', slow: true }),
+    stopPhone: (name, app) => send(`${sandbox(name)}/phone/${app}`, { method: 'DELETE', slow: true }),
+    sendPhoneCode: (name, app, code) => send(`${sandbox(name)}/phone/${app}/code`, { method: 'POST', body: { code } }),
     shareSandbox: (name, grants) => send<Sandbox>(sandbox(name), { method: 'PATCH', body: { grants } }),
     openPort: async (name, port) => (await send<{ url: string }>(`${sandbox(name)}/open`, { method: 'POST', body: { port } })).url,
     uploadZip: async (name, dest, zip) => (await send<{ files: number }>(`${sandbox(name)}/upload?${new URLSearchParams({ dest })}`, { method: 'POST', body: zip, slow: true })).files,

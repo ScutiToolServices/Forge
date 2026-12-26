@@ -17,6 +17,7 @@ import BackupsDialog from './BackupsDialog.vue'
 import ConnectDialog from './ConnectDialog.vue'
 import EditSandboxDialog from './EditSandboxDialog.vue'
 import FilesDialog from './FilesDialog.vue'
+import PhoneDialog from './PhoneDialog.vue'
 import PortDialog from './PortDialog.vue'
 import SandboxUseList from './SandboxUseList.vue'
 import ShareDialog from './ShareDialog.vue'
@@ -32,6 +33,7 @@ const deleting = ref(false)
 const sharing = ref(false)
 const opening = ref(false)
 const connecting = ref(false)
+const phoning = ref(false)
 const moving = ref(false)
 const upload = ref(false)
 const editing = ref(false)
@@ -121,6 +123,12 @@ async function remove() {
         </div>
       </li>
       <li>
+        <span class="grow about"><strong>Phone</strong><span class="small muted">Use Claude, Codex or ClaudeBridge in this sandbox from your phone</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Use on your phone" title="Use on your phone" :disabled="locked" @click="phoning = true"><Icon name="phone" /></button>
+        </div>
+      </li>
+      <li>
         <span class="grow about"><strong>Files</strong><span class="small muted">{{ sandbox.mount ? `${sandbox.mount} on the server` : 'In its own storage' }}, /workspace in the sandbox</span></span>
         <div class="tools">
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Upload a ZIP file" title="Upload a ZIP file" @click="files(true)"><Icon name="upload" /></button>
@@ -154,6 +162,7 @@ async function remove() {
     </ul>
   </div>
   <ConnectDialog v-model:open="connecting" :sandbox="sandbox" />
+  <PhoneDialog v-model:open="phoning" :sandbox="sandbox" />
   <FilesDialog v-model:open="moving" :sandbox="sandbox" :upload="upload" />
   <ShareDialog v-model:open="sharing" :sandbox="sandbox" />
   <PortDialog v-model:open="opening" :sandbox="sandbox" />

@@ -1,0 +1,70 @@
+"""Phone apps: what a sandbox may put on the page, and what may be typed into it."""
+import json
+
+import pytest
+
+from scuti_forge import Forge, Invalid
+from scuti_forge.phone import read_screen
+from scuti_forge.phone_scripts import AWAKE_COMMAND
+from scuti_forge.types import ExecResult
+from tests.test_forge import FakeBackend
+
+CLAUDE_LOGIN = """Opening browser to sign in…
+If the browser didn't open, visit:
+https://claude.ai/oauth/authorize?code=true&state=a_b-c
+Paste code here if prompted > """
+CODEX_LOGIN = """Welcome to Codex [v0.180.0]
+1. Open this link in your browser and sign in to your account
+   https://auth.openai.com/codex/device
+2. Enter this one-time code (expires in 15 minutes)
+   ABCD-EFGH1
+Continue only if you started this login in Codex."""
+
+
+class PhoneBackend(FakeBackend):
+    def __init__(self):
+        super().__init__()
+        self.ran, self.found = [], {}
+
+    async def exec(self, name, argv, stdin=b"", timeout=60):
+        self.ran.append(argv)
+        looks = argv[0] == "python3" and "capture-pane" in argv[3]
+        return ExecResult(0, json.dumps(self.found).encode() if looks else b"")
+
+
+def test_screens():
+    login = read_screen("claude", "signin", CLAUDE_LOGIN)
+    assert (login.link, login.code) == ("https://claude.ai/oauth/authorize?code=true&state=a_b-c", "")
+    login = read_screen("codex", "signin", CODEX_LOGIN)
+    assert (login.link, login.code) == ("https://auth.openai.com/codex/device", "ABCD-EFGH1")
+    assert read_screen("codex", "on", "Enter this pairing code on your other device: \nWXYZ-1234").code == "WXYZ-1234"
+    for bad in ("https://claude.ai.evil.com/x", "https://evil.com/claude.ai/x", "javascript:alert(1)"):
+        assert read_screen("claude", "signin", bad).link == ""
+    assert read_screen("claude", "<b>", CLAUDE_LOGIN).step == "off"
+    assert read_screen("claude", "failed", "\n\nError: no\n").error == "Error: no"
+    assert "'#{session_id}'" in AWAKE_COMMAND.format(app="codex") and "'=codex:'" in AWAKE_COMMAND.format(app="codex")
+
+
+async def test_code_goes_only_to_a_waiting_sign_in(tmp_path):
+    forge = Forge(PhoneBackend(), tmp_path)
+    await forge.open()
+    try:
+        await forge.create("box", "admin")
+        assert (await forge.phone.look("box"))["claude"].step == "off" and forge.backend.ran == []
+        await forge.phone.start("box", "claude")
+        assert forge.backend.states["box"] == "running"
+        with pytest.raises(Invalid):
+            await forge.phone.start("box", "bash")
+        with pytest.raises(Invalid):
+            await forge.phone.answer("box", "claude", "abcdefghij#klm")
+        forge.backend.found = {"claude": ["signin", CLAUDE_LOGIN]}
+        for bad in ("", "abc", "abcdefghijk\nrm -rf x", "abcdefghij klm", None):
+            with pytest.raises(Invalid):
+                await forge.phone.answer("box", "claude", bad)
+        await forge.phone.answer("box", "claude", " abcdefghij#klm ")
+        assert forge.backend.ran[-1][-2:] == ["claude", "abcdefghij#klm"]
+        await forge.create("shut", "admin", network=False)
+        with pytest.raises(Invalid):
+            await forge.phone.start("shut", "claude")
+    finally:
+        await forge.close()

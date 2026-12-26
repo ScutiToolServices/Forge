@@ -2,10 +2,12 @@
 
 ## Unreleased
 
+- **Phone** in a sandbox: one button each to use Claude and Codex in it from their phone apps, and a link to ClaudeBridge on the same server.
 - **Rebuild** makes a sandbox again from the current image and keeps its files, home folder and sign-ins. The page shows when a sandbox is behind. After this update, press **Build** in Settings, then **Rebuild** in each sandbox.
 - Backups of the workspace and the home folder, by hand or every few hours, to a folder on the server. Turn them on in Settings. A restore saves the present state first.
 - Idle stop, CPUs, memory, processes and network of a sandbox can be changed after it is made.
 - New network choice “Internet only”: sandbox code cannot reach the server, the router or other devices at home.
+- A sandbox with “Internet only” no longer loses its network for some seconds after a quiet minute.
 - A sandbox shows its CPU, memory, processes, jobs and disk use, and the free disk of the server.
 - Web apps open from other devices, with an SSH command or with links through a domain set in Settings.
 - Progress of a rebuild, backup or restore stays in view under the name of the sandbox. The list of sandboxes can be collapsed.

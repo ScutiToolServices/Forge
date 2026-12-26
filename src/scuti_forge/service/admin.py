@@ -123,6 +123,23 @@ def register_admin(
         await forge.upkeep.restore(request.path_params["name"], data.get("file"))
         return JSONResponse({"ok": True}, status_code=202)
 
+    @route("/forge/admin/sandboxes/{name}/phone", ["GET"])
+    async def admin_phone(request: Request) -> Response:
+        apps = await forge.phone.look(request.path_params["name"])
+        return JSONResponse({app: asdict(one) for app, one in apps.items()})
+
+    @route("/forge/admin/sandboxes/{name}/phone/{app}", ["POST", "DELETE"])
+    async def admin_phone_app(request: Request) -> Response:
+        turn = forge.phone.start if request.method == "POST" else forge.phone.stop
+        await turn(request.path_params["name"], request.path_params["app"])
+        return JSONResponse({"ok": True})
+
+    @route("/forge/admin/sandboxes/{name}/phone/{app}/code", ["POST"])
+    async def admin_phone_code(request: Request) -> Response:
+        data = await read_json(request)
+        await forge.phone.answer(request.path_params["name"], request.path_params["app"], data.get("code"))
+        return JSONResponse({"ok": True})
+
     @route("/forge/admin/build-log", ["GET"])
     async def admin_build_log(request: Request) -> Response:
         return JSONResponse({"log": forge.backend.build_log()})

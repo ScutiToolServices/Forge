@@ -121,7 +121,7 @@ class Backend(Protocol):
 - Container `forge-sb-<name>`, volumes `forge-ws-<name>` at `/workspace` and `forge-home-<name>` at `/home/agent`, label `scuti.forge=1`.
 - A mounted sandbox binds `sandbox.mount` at `/workspace` and has no volume. `create` first makes a missing folder and gives a new or empty one to user 1000, in a helper container that has only `CHOWN` and no network. A folder with files keeps its owner.
 - `rebuild` renames the old container to `forge-old-<name>` until the new one exists and puts it back on failure. A home folder from before the home volume is copied first.
-- `lan` off: a helper with only `NET_ADMIN` joins the network of the sandbox and sets `unreachable` routes for private ranges, once per start and before any command runs. If it fails, nothing runs.
+- `lan` off: a helper with only `NET_ADMIN` joins the network of the sandbox and sets `unreachable` routes for private ranges and rules that refuse the gateway (never a route: that drops its ARP), once per start and before any command runs. If it fails, nothing runs.
 - Backups run in a helper without network, never in the sandbox.
 - Network on: one shared bridge `forge-sandboxes` with inter-container communication off. Network off: `none`.
 - User `1000:1000`, `CapDrop: ALL`, `no-new-privileges`, CPU, memory and PIDs limits, `Init`, command `sleep infinity`.
@@ -146,6 +146,7 @@ class Forge:
                      grants: tuple[str, ...] | None = None, limits: Limits | None = None,
                      network: bool | None = None, lan: bool | None = None) -> Sandbox: ...   # another network rebuilds
     async def look(self, name: str) -> dict: ...   # usage, disk, outdated
+    phone: Phone                                   # look, start, answer, stop: Claude Code and Codex for the phone apps
     upkeep: Upkeep                                 # rebuild, backup, backups, restore; background work, `work(name)` tells how it goes
     async def start(self, name: str) -> None: ...
     async def stop(self, name: str) -> None: ...
@@ -164,7 +165,8 @@ class Forge:
     def hold(self, name: str) -> AsyncContextManager[None]: ...    # no idle stop while held
 ```
 
-- `manager.py` is the facade; `runner.py` starts sandboxes and holds them, `jobs.py`, `files.py`, `watch.py` and `upkeep.py` do the work. `docker_backend.py` uses the `docker_*.py` files.
+- `manager.py` is the facade; `runner.py` starts sandboxes and holds them, `jobs.py`, `files.py`, `watch.py`, `phone.py` and `upkeep.py` do the work. `docker_backend.py` uses the `docker_*.py` files.
+- `phone.py` runs each app in the tmux server `forge-phone` of the sandbox and reads its screen. Only links to the sites in `LINK_RE` reach the page. A job waits beside it, so the sandbox does not stop when idle.
 - File paths are relative to `/workspace` or absolute under it. Anything resolving outside raises `Invalid`.
 - `run` starts a background job in the sandbox (`setsid`, log and exit files under `/tmp/forge/jobs/<job>`), waits up to `timeout` (at most 600 s) and returns. An unfinished job keeps running. Jobs survive a service restart.
 - ZIP upload skips `.env`, `.env.*` (except `.env.example`), `.secrets`, `secrets`, `node_modules`, `.venv`. It refuses absolute or `..` entries, links, and more than 200 MB unpacked.
@@ -226,6 +228,9 @@ Admin routes need header `X-Admin-Password` (check it as `scuti_tool_common.admi
 | `POST /forge/admin/sandboxes/{name}/rebuild` | 202 |
 | `GET`, `POST /forge/admin/sandboxes/{name}/backups` | `{backups:[{file, size}]}`, newest first; 202 |
 | `POST /forge/admin/sandboxes/{name}/restore` | `{file}`; 202 |
+| `GET /forge/admin/sandboxes/{name}/phone` | `{claude, codex}`, each `{step, link, code, error}` |
+| `POST`, `DELETE /forge/admin/sandboxes/{name}/phone/{app}` | turns it on or off; only starts the work |
+| `POST /forge/admin/sandboxes/{name}/phone/{app}/code` | `{code}` of the sign-in page |
 | `GET /forge/admin/build-log` | `{log}` |
 | `POST /forge/admin/sandboxes/{name}/start`, `/stop` | `{ok: true}` |
 | `POST /forge/admin/sandboxes/{name}/open` | `{port}` gives `{url}` |

@@ -103,6 +103,9 @@ def test_admin_edits_watches_and_backs_up(tmp_path):
         assert client.post(f"{box}/backups").json()["error"].startswith("Backups are off")
         client.put("/admin/settings", json={"values": {"backups": True, "backup_folder": " "}})
         assert app.state.forge.upkeep.plan().folder == "/DATA/ForgeBackups"
+        assert client.get(f"{box}/phone").json()["codex"] == {"step": "off", "link": "", "code": "", "error": ""}
+        assert client.post(f"{box}/phone/bash").status_code == 400
+        assert client.post(f"{box}/phone/claude/code", json={"code": "x"}).status_code == 400
         client.post(f"{box}/start")
         now = client.get(f"{box}/now").json()
         assert now["usage"] == {"cpu_percent": 12.5, "memory_mb": 300, "processes": 4} and now["work"] is None

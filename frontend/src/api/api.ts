@@ -37,6 +37,16 @@ export interface SandboxNow {
   /** The last or running slow work. */
   work: { action: 'rebuild' | 'backup' | 'restore'; running: boolean; error: string } | null
 }
+/** An app in the sandbox that a phone can use. */
+export type PhoneAppName = 'claude' | 'codex'
+export interface PhoneApp {
+  step: 'off' | 'installing' | 'signin' | 'starting' | 'on' | 'failed'
+  /** Where to sign in, or to open the connection. */
+  link: string
+  /** To type on the phone or on the sign-in page. */
+  code: string
+  error: string
+}
 /** `size` in bytes. */
 export interface Backup { file: string; size: number }
 
@@ -92,6 +102,12 @@ export interface Api {
   backUp(name: string): Promise<void>
   restore(name: string, file: string): Promise<void>
   listBackups(name: string): Promise<Backup[]>
+  getPhone(name: string): Promise<Record<PhoneAppName, PhoneApp>>
+  /** Only starts it; `getPhone` tells how it goes. */
+  startPhone(name: string, app: PhoneAppName): Promise<void>
+  stopPhone(name: string, app: PhoneAppName): Promise<void>
+  /** Sends the code that the sign-in page showed. */
+  sendPhoneCode(name: string, app: PhoneAppName, code: string): Promise<void>
   /** `grants` replaces the whole list. */
   shareSandbox(name: string, grants: string[]): Promise<Sandbox>
   /** The address works for an hour, and without a link domain in Settings only on the server itself. */
