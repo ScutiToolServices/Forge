@@ -10,7 +10,7 @@ The password is kept only while the page is open: after a reload, log in again.
 
 ## Sandboxes
 
-The list shows every sandbox with its state. Open one to see its owner, limits and workspace, and to **start**, **stop** or **delete** it. Delete removes the sandbox files and its home folder with the sign-ins. A mounted folder and backups are kept.
+The list shows every sandbox with its state. On a wide screen the button at its top collapses it. Open one to see its owner, limits and workspace, and to **start**, **stop** or **delete** it. Delete removes the sandbox files and its home folder with the sign-ins. A mounted folder and backups are kept.
 
 **Use now** shows the CPU, memory, processes, running jobs and disk of a running sandbox, and the free disk of the server.
 

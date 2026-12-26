@@ -2,7 +2,7 @@
 
 Local sandbox service for agents and people. HTTP (web page, API, MCP) on port `29409`, SSH on port `29410`. Each sandbox is a Docker container with its own workspace. Forge uses no model.
 
-**Status:** runs in Docker on a ZimaOS server, with sandboxes used from the Claude desktop app, Codex and ClaudeBridge. Rebuild, backup and restore, changed limits, live use and “internet only” are tested with a fake Docker backend only.
+**Status:** runs in Docker on a ZimaOS server, with sandboxes used from the Claude desktop app, Codex and ClaudeBridge. Rebuild, backup and restore, and “internet only” work there too. Scheduled backups, changed limits and links through a domain are tested with a fake Docker backend only.
 
 ## API
 
