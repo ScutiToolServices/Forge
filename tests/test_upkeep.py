@@ -6,7 +6,7 @@ import time
 import pytest
 from aiodocker import DockerError
 
-from scuti_forge import BackendDown, BackupPlan, Busy, Forge, Invalid, Limits, Sandbox
+from scuti_forge import BackendDown, BackupPlan, Busy, Forge, ForgeError, Invalid, Limits, Sandbox
 from scuti_forge import docker_backend, docker_storage
 from scuti_forge.docker_backend import DockerBackend, _bounded
 from scuti_forge.docker_config import LAN_LABEL, NETWORK_NAME, PUBLIC_DNS, sandbox_config
@@ -230,3 +230,16 @@ async def test_local_network_is_blocked_before_a_process_starts(docker, monkeypa
     with pytest.raises(BackendDown):
         await backend.open_stream("box", ["ls"])
     assert docker.steps == ["exec"]
+
+
+async def test_backup_never_leaves_out_a_home_folder(monkeypatch):
+    async def no_volume(client, name):
+        return False
+
+    async def run_helper(*args):
+        pytest.fail("a backup without the home folder was made")
+
+    monkeypatch.setattr(docker_storage, "has_volume", no_volume)
+    monkeypatch.setattr(docker_storage, "run_helper", run_helper)
+    with pytest.raises(ForgeError, match="Rebuild this sandbox once first"):
+        await docker_storage.save(None, "image", Sandbox("box", "admin", 0), "/backups", "one.tar.gz", 7)
