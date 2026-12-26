@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useApi } from '../api/api'
 import type { PhoneApp, PhoneAppName } from '../api/api'
 import { errorText } from '../lib/format'
+import { forgeAddress } from '../lib/setup'
 import AlertBox from '../ui/AlertBox.vue'
 import CodeBlock from '../ui/CodeBlock.vue'
 import InputGroup from '../ui/InputGroup.vue'
@@ -10,11 +11,12 @@ import QrCode from '../ui/QrCode.vue'
 import { press } from '../ui/usePress'
 
 /** One app of the sandbox for all devices of its account: turns it on, and shows the one thing to do next. */
-const props = defineProps<{ sandbox: string; app: PhoneAppName; now?: PhoneApp }>()
+const props = defineProps<{ sandbox: string; app: PhoneAppName | 'bridge'; now?: PhoneApp }>()
 const emit = defineEmits<{ changed: [] }>()
 const APPS = {
+  bridge: { title: 'ClaudeBridge', where: 'Sign in, then choose the sandbox with the folder button.', needs: 'Needs ClaudeBridge on this server.' },
   claude: { title: 'Claude', where: 'It opens in the Claude app, signed in with the same account.', needs: 'Needs a paid Claude plan.' },
-  codex: { title: 'Codex', where: 'In the ChatGPT app on your phone, sign in with the same account, open Codex, add a device and enter this code. The device has a name of letters and numbers.', needs: 'Needs a ChatGPT account.' },
+  codex: { title: 'Codex', where: 'Use the same ChatGPT account. To pair manually, open Remote, add a device and enter the code below.', needs: 'Needs a ChatGPT account.' },
 }
 const WAITS: Partial<Record<PhoneApp['step'], string>> = {
   installing: 'Installing. The first time takes a few minutes; you can close this window.',
@@ -24,6 +26,13 @@ const api = useApi()
 const id = useId()
 const text = computed(() => APPS[props.app])
 const step = computed(() => props.now?.step)
+const address = forgeAddress(location)
+const bridge = `http://${address.host}:29654/web/`
+const scan = computed(() => {
+  if (props.app === 'codex') return props.now?.link
+  if (!props.now?.invite) return ''
+  return `${address.url}/#device=${props.now.invite}&${encodeURIComponent(props.now.link)}`
+})
 const idle = computed(() => step.value === 'off' || step.value === 'failed')
 const answer = ref('')
 const error = ref('')
@@ -42,14 +51,20 @@ async function run(event: Event, work: () => Promise<void>, loading: string, don
   if (result && !result.ok) error.value = errorText(result.error)
   busy.value = false
 }
-const start = (event: Event) => run(event, () => api.startPhone(props.sandbox, props.app), 'Starting', 'Started')
-const stop = (event: Event) => run(event, () => api.stopPhone(props.sandbox, props.app), 'Stopping', 'Stopped')
+const pair = (event: Event) => run(event, () => api.pairDevice(props.sandbox, props.app), 'Creating…', 'Ready')
+function turn(event: Event, action: 'start' | 'stop') {
+  const { app, sandbox } = props
+  if (app === 'bridge') return
+  if (action === 'start') return run(event, () => api.startPhone(sandbox, app), 'Starting', 'Started')
+  return run(event, () => api.stopPhone(sandbox, app), 'Stopping', 'Stopped')
+}
 function send(event: Event) {
   if (!answer.value.trim()) {
     error.value = 'Paste the code first.'
     return
   }
   return run(event, async () => {
+    if (props.app === 'bridge') return
     await api.sendPhoneCode(props.sandbox, props.app, answer.value.trim())
     answer.value = ''
   }, 'Sending', 'Sent')
@@ -60,10 +75,12 @@ function send(event: Event) {
   <section class="app" :aria-labelledby="`${id}-title`">
     <header>
       <h3 :id="`${id}-title`" class="grow">{{ text.title }}</h3>
-      <span v-if="step === 'on'" class="state positive" role="status">On</span>
-      <button v-if="!now" class="secondary" type="button" disabled>Turn on</button>
-      <button v-else-if="idle" key="on" class="secondary" type="button" :disabled="busy" :data-widest="'Starting...\nStarted'" @click="start">Turn on</button>
-      <button v-else key="off" class="secondary" type="button" :disabled="busy" :data-widest="'Stopping...\nStopped'" @click="stop">{{ step === 'on' ? 'Turn off' : 'Cancel' }}</button>
+      <span v-if="now?.paired" class="state positive" role="status">Paired</span>
+      <span v-else-if="step === 'on' && app !== 'bridge'" class="state positive" role="status">On</span>
+      <a v-if="app === 'bridge'" class="secondary" :href="bridge" target="_blank" rel="noopener noreferrer">Open</a>
+      <button v-else-if="!now" class="secondary" type="button" disabled>Turn on</button>
+      <button v-else-if="idle" key="on" class="secondary" type="button" :disabled="busy" :data-widest="'Starting...\nStarted'" @click="turn($event, 'start')">Turn on</button>
+      <button v-else key="off" class="secondary" type="button" :disabled="busy" :data-widest="'Stopping...\nStopped'" @click="turn($event, 'stop')">{{ step === 'on' ? 'Turn off' : 'Cancel' }}</button>
     </header>
     <div v-if="!now" class="skeleton line" />
     <p v-else-if="step === 'off'" class="small muted">{{ text.needs }}</p>
@@ -89,15 +106,17 @@ function send(event: Event) {
       </template>
     </template>
     <template v-else-if="step === 'on'">
-      <div v-if="now.link" class="scan">
-        <QrCode :text="now.link" :label="`QR code that opens ${text.title}`" />
+      <div v-if="scan" class="scan">
+        <QrCode :text="scan" :label="`QR code that opens ${text.title}`" />
         <div>
-          <p><strong class="wide">Scan this with the camera of your phone.</strong><a class="narrow" :href="now.link" target="_blank" rel="noopener noreferrer">Open it in {{ text.title }}</a></p>
-          <p>{{ text.where }}</p>
-          <p class="wide"><a :href="now.link" target="_blank" rel="noopener noreferrer">Open it on this device</a></p>
+          <p><strong class="wide">{{ app === 'codex' ? 'Scan to pair Codex in ChatGPT.' : 'Scan to open ' + text.title + '.' }}</strong><a class="narrow" :href="scan" target="_blank" rel="noopener noreferrer">{{ app === 'codex' ? 'Pair in ChatGPT' : 'Open ' + text.title }}</a></p>
+          <p v-if="app !== 'codex' || now.code">{{ text.where }}</p>
+          <p class="wide"><a :href="scan" target="_blank" rel="noopener noreferrer">Open it on this device</a></p>
         </div>
       </div>
-      <p v-else>{{ text.where }}</p>
+      <p v-else-if="app !== 'codex' || now.code">{{ text.where }}</p>
+      <p v-if="now.paired && app !== 'codex'" class="small muted">Link opened. Sign in on that device to finish connecting.</p>
+      <button v-if="!scan && !now.code" class="secondary pair" type="button" :disabled="busy" :data-widest="'Creating…\nReady\nGet pairing code\nAdd another device'" @click="pair">{{ now.paired ? 'Add another device' : 'Get pairing code' }}</button>
       <div v-if="app === 'claude'" class="steps">
         <p><strong>On every other device:</strong></p>
         <ol>
@@ -109,9 +128,11 @@ function send(event: Event) {
       </div>
       <template v-if="app === 'codex'">
         <CodeBlock v-if="now.code" :text="now.code" label="Copy the code" />
-        <p class="small muted">The code works once and for a short time. For another one, turn this off and on.</p>
+        <p v-if="now.link || now.code" class="small muted">Pairing works once and expires soon.</p>
+
       </template>
-      <p class="small muted">It turns on again when the sandbox starts, until you turn it off. While it is on, the sandbox does not stop when idle.</p>
+      <p v-if="app === 'bridge'" class="small muted">Add {{ sandbox }} once under SSH connections if it’s missing.</p>
+      <p v-else class="small muted">It turns on again when the sandbox starts, until you turn it off. While it is on, the sandbox does not stop when idle.</p>
     </template>
     <template v-else>
       <p role="status">{{ WAITS[step!] }}</p>
@@ -123,7 +144,8 @@ function send(event: Event) {
 
 <style scoped>
 .app { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
-header, .answer { display: flex; align-items: center; gap: 12px; }
+.pair { justify-self: start; }
+header, .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 h3, p { margin: 0; }
 .answer > .input-group { flex: 1; min-width: 0; }
 .line { height: 18px; }

@@ -46,14 +46,11 @@ const setting = (key: string) => settings.value?.find((one) => one.key === key)
 const locked = computed(() => working.value?.stops ?? false)
 const state = computed(() => STATES[props.sandbox.state])
 const facts = computed(() => {
-  const { owner, limits, idle_minutes: idle, created } = props.sandbox
+  const { owner, idle_minutes: idle, created } = props.sandbox
   return [
     ['Owner', ownerName(owner)],
     ['Network', networkLabel(props.sandbox)],
     ['Stops when idle', idle ? `After ${idle.toLocaleString()} ${idle === 1 ? 'minute' : 'minutes'}` : 'Never'],
-    ['CPUs', limits.cpus.toLocaleString()],
-    ['Memory', `${limits.memory_mb.toLocaleString()} MB`],
-    ['Processes', `At most ${limits.pids.toLocaleString()}`],
     ['Created', when(created)],
   ]
 })
@@ -116,59 +113,64 @@ async function remove() {
   </div>
   <div class="split-body body">
     <AlertBox v-if="sandbox.state === 'missing' && !locked" tone="error">Its container is gone from Docker. Press Rebuild to make it again with the files that are left.</AlertBox>
+    <SandboxUseList :sandbox="sandbox" :now="now" :error="nowError" />
+    <h4>Sandbox details</h4>
     <dl>
       <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
     </dl>
-    <SandboxUseList :sandbox="sandbox" :now="now" :error="nowError" />
+    <h4>Access and files</h4>
     <ul class="list-group">
       <li>
-        <span class="grow about"><strong>Limits and network</strong><span class="small muted">Change the idle stop, CPUs, memory, processes and network</span></span>
-        <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Edit limits and network" title="Edit" :disabled="!!working" @click="editing = true"><Icon name="edit" /></button>
-        </div>
+        <button class="action" type="button" aria-haspopup="dialog" @click="connecting = true">
+          <span class="grow about"><strong>Connect</strong><span class="small muted">SSH, Claude Desktop and Codex</span></span>
+          <span class="icon-button"><Icon name="terminal" /></span>
+        </button>
       </li>
       <li>
-        <span class="grow about"><strong>Connect</strong><span class="small muted">Steps for SSH, the Claude desktop app and Codex on another device</span></span>
-        <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="How to connect" title="How to connect" @click="connecting = true"><Icon name="terminal" /></button>
-        </div>
+        <button class="action" type="button" aria-haspopup="dialog" :disabled="locked" @click="phoning = true">
+          <span class="grow about"><strong>All devices</strong><span class="small muted">Claude and Codex chats across devices</span></span>
+          <span class="icon-button"><Icon name="phone" /></span>
+        </button>
       </li>
       <li>
-        <span class="grow about"><strong>All devices</strong><span class="small muted">The same Claude and Codex chats on your phone and every computer</span></span>
-        <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Use on all your devices" title="Use on all your devices" :disabled="locked" @click="phoning = true"><Icon name="phone" /></button>
-        </div>
+        <button class="action" type="button" aria-haspopup="dialog" @click="opening = true">
+          <span class="grow about"><strong>Web app</strong><span class="small muted">Open a sandbox port in your browser</span></span>
+          <span class="icon-button"><Icon name="external" /></span>
+        </button>
       </li>
       <li>
-        <span class="grow about"><strong>Files</strong><span class="small muted">{{ sandbox.mount ? `${sandbox.mount} on the server` : 'In its own storage' }}, /workspace in the sandbox</span></span>
+        <span class="grow about"><button class="row-open" type="button" aria-label="Files, upload a ZIP file" aria-haspopup="dialog" @click="files(true)">Files</button><span class="small muted">{{ sandbox.mount ? `${sandbox.mount} → /workspace` : '/workspace in its own storage' }}</span></span>
         <div class="tools">
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Upload a ZIP file" title="Upload a ZIP file" @click="files(true)"><Icon name="upload" /></button>
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Download as ZIP" title="Download as ZIP" @click="files(false)"><Icon name="download" /></button>
         </div>
       </li>
       <li>
-        <span class="grow about"><strong>Shared with</strong><span class="small muted">{{ sandbox.grants.map(ownerName).join(', ') || 'Nobody' }}</span></span>
-        <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Share" title="Share" @click="sharing = true"><Icon name="share" /></button>
-        </div>
+        <button class="action" type="button" aria-haspopup="dialog" @click="sharing = true">
+          <span class="grow about"><strong>Shared with</strong><span class="small muted">{{ sandbox.grants.map(ownerName).join(', ') || 'Nobody' }}</span></span>
+          <span class="icon-button"><Icon name="share" /></span>
+        </button>
+      </li>
+    </ul>
+    <h4>Settings and maintenance</h4>
+    <ul class="list-group">
+      <li>
+        <button class="action" type="button" aria-haspopup="dialog" :disabled="!!working" @click="editing = true">
+          <span class="grow about"><strong>Limits and network</strong><span class="small muted">CPU, memory, processes, idle timeout and network</span></span>
+          <span class="icon-button"><Icon name="edit" /></span>
+        </button>
       </li>
       <li>
-        <span class="grow about"><strong>Web app</strong><span class="small muted">Open a port of the sandbox in the browser</span></span>
-        <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Open a port" title="Open a port" @click="opening = true"><Icon name="external" /></button>
-        </div>
+        <button class="action" type="button" aria-haspopup="dialog" :disabled="!!working" @click="keeping = true">
+          <span class="grow about"><strong>Backups</strong><span class="small muted">{{ work?.running && work.action === 'backup' ? 'Backing up…' : sandbox.backed_up ? `Last backup ${relative(sandbox.backed_up)}` : 'None yet' }}</span></span>
+          <span class="icon-button"><Icon name="archive" /></span>
+        </button>
       </li>
       <li>
-        <span class="grow about"><strong>Backups</strong><span class="small muted">{{ work?.running && work.action === 'backup' ? 'Backing up…' : sandbox.backed_up ? `Last one ${relative(sandbox.backed_up)}` : 'None yet' }}</span></span>
-        <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Backups" title="Backups" :disabled="!!working" @click="keeping = true"><Icon name="archive" /></button>
-        </div>
-      </li>
-      <li>
-        <span class="grow about"><strong>Rebuild</strong><span class="small" :class="now?.outdated && !working ? 'newer' : 'muted'">{{ work?.running && work.action === 'rebuild' ? 'Rebuilding…' : now?.outdated ? 'A rebuild brings this sandbox up to date' : 'Make it again from the current image, with its files and sign-ins' }}</span></span>
-        <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Rebuild" title="Rebuild" :disabled="!!working" @click="rebuilding = true"><Icon name="refresh" /></button>
-        </div>
+        <button class="action" type="button" aria-haspopup="dialog" :disabled="!!working" @click="rebuilding = true">
+          <span class="grow about"><strong>Rebuild</strong><span class="small" :class="now?.outdated && !working ? 'newer' : 'muted'">{{ work?.running && work.action === 'rebuild' ? 'Rebuilding…' : now?.outdated ? 'A rebuild brings this sandbox up to date' : 'Use the current image and keep files and sign-ins' }}</span></span>
+          <span class="icon-button"><Icon name="refresh" /></span>
+        </button>
       </li>
     </ul>
   </div>
@@ -191,10 +193,33 @@ async function remove() {
 .title { display: flex; align-items: center; gap: 16px; min-width: 0; }
 @media (max-width: 767px) { .title { display: grid; gap: 2px; } }
 .name { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 16px 24px; margin: 0; }
-.tools { display: flex; gap: 2px; }
-.about { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.body { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
+h4 { margin: 12px 0 6px; font-size: 14px; font-weight: 650; }
+dl { display: grid; grid-template-columns: .65fr 1.7fr 1fr 1.5fr; gap: 12px 16px; margin: 0; }
+.list-group { border: 0; background: var(--panel); }
+.list-group > li:has(.row-open), .list-group > li > .action { padding: 7px 12px; }
+.list-group > li:has(.row-open) { position: relative; }
+li:has(.row-open:hover) { background: var(--hover); }
+li:has(.row-open:active) { background: var(--pressed-bg); }
+.tools { position: relative; display: flex; gap: 2px; }
+.about { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 580px) {
+  dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .about { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+@container (max-width: 420px) {
+  dl { grid-template-columns: minmax(0, 1fr); }
+  dl div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr); align-items: baseline; gap: 8px; }
+  dd { text-align: end; }
+}
+@media (max-width: 359px) {
+  .split-head { flex-wrap: wrap; gap: 0; }
+  .title { flex-basis: calc(100% - 48px); }
+}
+@media (max-width: 767px) {
+  .list-group { background: transparent; }
+  .list-group > li:has(.row-open), .list-group > li > .action { padding-inline: 0; }
+}
 .work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; flex: none; padding: 12px 16px; border-block-end: 1px solid var(--line); background: var(--surface); }
 /* There the whole panel scrolls. */
 @media (max-height: 480px) { .work { position: sticky; top: 0; z-index: 1; } }

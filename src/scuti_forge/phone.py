@@ -8,9 +8,10 @@ import logging
 import re
 import time
 from dataclasses import dataclass, replace
+from urllib.parse import urlencode
 
 from .jobs import SandboxJobs
-from .phone_scripts import ANSWER_SCRIPT, APP_SCRIPTS, AWAKE_COMMAND, LOOK_SCRIPT, START_SCRIPT, STOP_SCRIPT
+from .phone_scripts import ANSWER_SCRIPT, APP_SCRIPTS, AWAKE_COMMAND, LOOK_SCRIPT, PAIR_SCRIPT, START_SCRIPT, STOP_SCRIPT
 from .runner import Runner
 from .types import ForgeError, Invalid, Sandbox
 
@@ -33,6 +34,35 @@ class PhoneApp:
     link: str = ""
     code: str = ""
     error: str = ""
+    paired: bool = False
+    invite: str = ""
+
+
+def _codex_pairing(screen: str) -> PhoneApp | None:
+    for line in reversed(screen.splitlines()):
+        if not line.startswith("Forge pairing: "):
+            continue
+        try:
+            data = json.loads(line.removeprefix("Forge pairing: "))
+        except ValueError:
+            return PhoneApp("on")
+        if not isinstance(data, dict):
+            return PhoneApp("on")
+        expires = data.get("expiresAt")
+        if not isinstance(expires, int):
+            return PhoneApp("on")
+        if expires > 10**12:
+            expires //= 1000
+        if expires <= time.time():
+            return PhoneApp("on")
+        manual = data.get("manualPairingCode")
+        code = manual if isinstance(manual, str) and re.fullmatch(r"[A-Za-z0-9-]{4,40}", manual) else ""
+        token = data.get("pairingCode")
+        if not isinstance(token, str) or not re.fullmatch(r"[!-~]{1,512}", token):
+            return PhoneApp("on", code=code)
+        link = "https://chatgpt.com/codex/pair?" + urlencode({"pairing_code": token})
+        return PhoneApp("on", link=link, code=code)
+    return None
 
 
 def read_screen(app: str, step: str, screen: str) -> PhoneApp:
@@ -41,6 +71,12 @@ def read_screen(app: str, step: str, screen: str) -> PhoneApp:
     if step == "failed":
         lines = [line.rstrip() for line in screen.splitlines() if line.strip()]
         return PhoneApp(step, error="\n".join(lines[-8:])[-2000:] or "It stopped without a message.")
+    if app == "codex" and step == "on":
+        if screen == "Forge paired":
+            return PhoneApp("on", paired=True)
+        pairing = _codex_pairing(screen)
+        if pairing is not None:
+            return pairing
     link = LINK_RE.search(screen) if step in ("signin", "on") else None
     code = CODEX_CODES[step].search(screen) if app == "codex" and step in CODEX_CODES else None
     return PhoneApp(step, link=link[0] if link else "", code=code[1] if code else "")
@@ -66,6 +102,12 @@ class Phone:
             return off | {app: read_screen(app, *map(str, found[app])) for app in APP_SCRIPTS if app in found}
         except (ValueError, TypeError) as exc:
             raise ForgeError("the sandbox did not answer") from exc
+
+    async def pair_codex(self, name: str) -> None:
+        async with self._turning:
+            if (await self.look(name))["codex"].step != "on":
+                raise Invalid("Turn Codex on first.")
+            await self._sh(name, PAIR_SCRIPT)
 
     async def start(self, name: str, app: str) -> None:
         """Again for an app that is on: makes a new connection. From now on it starts with the sandbox."""

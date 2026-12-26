@@ -46,6 +46,8 @@ export interface PhoneApp {
   /** To type on the phone or on the sign-in page. */
   code: string
   error: string
+  paired: boolean
+  invite: string
 }
 /** `size` in bytes. */
 export interface Backup { file: string; size: number }
@@ -103,8 +105,9 @@ export interface Api {
   backUp(name: string): Promise<void>
   restore(name: string, file: string): Promise<void>
   listBackups(name: string): Promise<Backup[]>
-  getPhone(name: string): Promise<Record<PhoneAppName, PhoneApp>>
+  getPhone(name: string): Promise<Record<PhoneAppName | 'bridge', PhoneApp>>
   /** Only starts it; `getPhone` tells how it goes. */
+  pairDevice(name: string, app: PhoneAppName | 'bridge'): Promise<void>
   startPhone(name: string, app: PhoneAppName): Promise<void>
   stopPhone(name: string, app: PhoneAppName): Promise<void>
   /** Sends the code that the sign-in page showed. */

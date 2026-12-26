@@ -66,6 +66,28 @@ class ProxyBackend(FakeBackend):
         return TcpStream(*await asyncio.open_connection("127.0.0.1", int(argv[-1])))
 
 
+def test_device_invitation_is_single_use(tmp_path):
+    auth = AdminAuth(tmp_path)
+    assert auth.setup(auth.reset_password(), PASSWORD)
+    app = build_app(Settings(data_dir=tmp_path), forge=Forge(FakeBackend(), tmp_path))
+    with TestClient(app, base_url="http://localhost") as client:
+        admin = {"X-Admin-Password": PASSWORD}
+        path = "/forge/admin/sandboxes"
+        assert client.post(path, headers=admin, json={"name": "box"}).status_code == 200
+        phone = path + "/box/phone"
+        assert client.get(phone).status_code == 401
+        first = client.get(phone, headers=admin).json()["bridge"]
+        assert first["invite"] and not first["paired"]
+        body = {"token": first["invite"]}
+        assert client.post("/forge/device", json=body).status_code == 204
+        assert client.post("/forge/device", json=body).status_code == 404
+        paired = client.get(phone, headers=admin).json()["bridge"]
+        assert paired["paired"] and not paired["invite"]
+        assert client.post(phone + "/bridge/pair", headers=admin).status_code == 200
+        second = client.get(phone, headers=admin).json()["bridge"]
+        assert second["invite"] and second["invite"] != first["invite"]
+
+
 def test_sharing_opens_and_closes_a_sandbox(tmp_path):
     auth, tokens = AdminAuth(tmp_path), TokenStore(tmp_path / "tokens.json", "fg_")
     assert auth.setup(auth.reset_password(), PASSWORD)

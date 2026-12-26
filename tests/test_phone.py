@@ -34,6 +34,36 @@ class PhoneBackend(FakeBackend):
         return ExecResult(0, json.dumps(self.found).encode() if looks else b"")
 
 
+async def test_add_device_keeps_codex_running(tmp_path):
+    forge = Forge(PhoneBackend(), tmp_path)
+    await forge.open()
+    try:
+        await forge.create("box", "admin")
+        await forge.start("box")
+        forge.backend.found = {"codex": ["on", "Forge paired"]}
+        app = (await forge.phone.look("box"))["codex"]
+        assert app.paired and not app.link and not app.code
+        await forge.phone.pair_codex("box")
+        script = forge.backend.ran[-1][2]
+        assert "pair --json" in script and "kill-session" not in script and "remote-control stop" not in script
+    finally:
+        await forge.close()
+
+
+def test_codex_pairing_link(monkeypatch):
+    monkeypatch.setattr("scuti_forge.phone.time.time", lambda: 1000)
+    data = {"manualPairingCode": "WXYZ-1234", "pairingCode": "abc+/=?&", "expiresAt": 1100}
+    screen = "Forge pairing: " + json.dumps(data)
+    app = read_screen("codex", "on", screen)
+    assert app.link == "https://chatgpt.com/codex/pair?pairing_code=abc%2B%2F%3D%3F%26"
+    assert app.code == "WXYZ-1234"
+    assert not read_screen("claude", "on", screen).link
+    assert not read_screen("codex", "on", "Forge pairing: invalid").link
+    data["expiresAt"] = 1000
+    expired = read_screen("codex", "on", "Forge pairing: " + json.dumps(data))
+    assert not expired.link and not expired.code
+
+
 def test_screens():
     login = read_screen("claude", "signin", CLAUDE_LOGIN)
     assert (login.link, login.code) == ("https://claude.ai/oauth/authorize?code=true&state=a_b-c", "")
@@ -47,19 +77,34 @@ def test_screens():
     assert "'#{session_id}'" in AWAKE_COMMAND.format(app="codex") and "'=codex:'" in AWAKE_COMMAND.format(app="codex")
 
 
-@pytest.mark.parametrize("action", ["enable", "disable"])
-def test_shared_codex_proxy(action, monkeypatch):
-    from io import StringIO
-    from unittest.mock import Mock
+@pytest.mark.parametrize("action,status", [("enable", "connected"), ("enable", "errored"), ("disable", "disabled")])
+def test_shared_codex_proxy(action, status, monkeypatch):
+    from types import ModuleType
+    from unittest.mock import MagicMock, Mock
 
-    proxy = Mock(stdin=StringIO(), stdout=StringIO('{"id":1,"result":{}}\n{"id":2,"result":{}}\n'))
-    monkeypatch.setattr(subprocess, "Popen", Mock(return_value=proxy))
+    socket = MagicMock()
+    socket.__iter__.return_value = iter([
+        '{"id":1,"result":{}}',
+        '{"method":"remoteControl/status/changed","params":{"status":"disabled"}}',
+        json.dumps({"id": 2, "result": {"status": "connecting" if action == "enable" else status}}),
+    ])
+    socket.recv.return_value = json.dumps({"method": "remoteControl/status/changed", "params": {"status": status}})
+    client = ModuleType("websockets.sync.client")
+    client.unix_connect = MagicMock()
+    client.unix_connect.return_value.__enter__.return_value = socket
+    monkeypatch.setitem(sys.modules, client.__name__, client)
+    monkeypatch.setattr(subprocess, "check_output", Mock(return_value=b'{"socketPath":"/tmp/control.sock"}'))
     monkeypatch.setattr(sys, "argv", ["-", action])
-    exec(CODEX_PROXY, {})
-    requests = [json.loads(line) for line in proxy.stdin.getvalue().splitlines()]
+    if status == "errored":
+        with pytest.raises(SystemExit, match="could not connect"):
+            exec(CODEX_PROXY, {})
+    else:
+        exec(CODEX_PROXY, {})
+    client.unix_connect.assert_called_once_with("/tmp/control.sock", uri="ws://localhost/", open_timeout=5, close_timeout=1)
+    requests = [json.loads(call.args[0]) for call in socket.send.call_args_list]
     assert [request["method"] for request in requests] == ["initialize", "initialized", f"remoteControl/{action}"]
     assert requests[-1]["params"] == {"ephemeral": True}
-    proxy.terminate.assert_called_once()
+    client.unix_connect.return_value.__exit__.assert_called_once()
 
 
 async def test_code_goes_only_to_a_waiting_sign_in(tmp_path):
