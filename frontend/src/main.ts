@@ -18,11 +18,19 @@ async function claimDevice(token: string, encoded: string) {
   if (target !== 'bridge' && !/^https:\/\/claude\.ai\/code(?:[/?#]|$)/.test(target)) {
     throw new Error('Invalid link')
   }
+  let browser = ''
+  try {
+    const key = 'forge.device'
+    browser = localStorage.getItem(key) || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+    localStorage.setItem(key, browser)
+  } catch {
+    // Private browsing can disallow storage.
+  }
   const result = await fetch('forge/device', {
     method: 'POST',
     credentials: 'omit',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token, browser }),
     redirect: 'error',
   })
   if (!result.ok) throw new Error('Expired link')

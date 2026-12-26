@@ -78,14 +78,21 @@ def test_device_invitation_is_single_use(tmp_path):
         assert client.get(phone).status_code == 401
         first = client.get(phone, headers=admin).json()["bridge"]
         assert first["invite"] and not first["paired"]
-        body = {"token": first["invite"]}
+        body = {"token": first["invite"], "browser": "a" * 32}
+        assert client.get(phone + "/codex/devices").status_code == 401
         assert client.post("/forge/device", json=body).status_code == 204
         assert client.post("/forge/device", json=body).status_code == 404
         paired = client.get(phone, headers=admin).json()["bridge"]
         assert paired["paired"] and not paired["invite"]
+        assert len(paired["devices"]) == 1 and paired["devices"][0]["online"] is None
         assert client.post(phone + "/bridge/pair", headers=admin).status_code == 200
         second = client.get(phone, headers=admin).json()["bridge"]
         assert second["invite"] and second["invite"] != first["invite"]
+        body["token"] = second["invite"]
+        assert client.post("/forge/device", json=body, headers={"User-Agent": "iPhone"}).status_code == 204
+        devices = client.get(phone, headers=admin).json()["bridge"]["devices"]
+        assert len(devices) == 1 and devices[0]["name"] == "iPhone"
+        assert "browser" not in devices[0]
 
 
 def test_sharing_opens_and_closes_a_sandbox(tmp_path):

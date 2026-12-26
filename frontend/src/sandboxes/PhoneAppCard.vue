@@ -2,7 +2,8 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useApi } from '../api/api'
 import type { PhoneApp, PhoneAppName } from '../api/api'
-import { errorText } from '../lib/format'
+import { errorText, relative } from '../lib/format'
+import { usePoll } from '../lib/usePoll'
 import { forgeAddress } from '../lib/setup'
 import AlertBox from '../ui/AlertBox.vue'
 import CodeBlock from '../ui/CodeBlock.vue'
@@ -33,6 +34,12 @@ const scan = computed(() => {
   if (!props.now?.invite) return ''
   return `${address.url}/#device=${props.now.invite}&${encodeURIComponent(props.now.link)}`
 })
+const { data: clients, error: clientError, restart: refreshClients } = usePoll(
+  () => props.app === 'codex' && step.value === 'on' ? api.getCodexDevices(props.sandbox) : Promise.resolve([]),
+  30_000,
+)
+watch(step, () => { if (props.app === 'codex') void refreshClients() })
+const devices = computed(() => props.app === 'codex' ? clients.value : props.now?.devices)
 const idle = computed(() => step.value === 'off' || step.value === 'failed')
 const answer = ref('')
 const error = ref('')
@@ -106,6 +113,20 @@ function send(event: Event) {
       </template>
     </template>
     <template v-else-if="step === 'on'">
+      <div class="devices">
+        <h4>{{ app === 'codex' ? 'Paired devices' : 'Devices that opened a link' }}</h4>
+        <p v-if="clientError" class="small error" role="status">Device list unavailable.</p>
+        <p v-else-if="!devices" class="small muted" role="status">Checking devices…</p>
+        <p v-else-if="!devices.length" class="small muted">{{ app === 'codex' ? 'No paired devices.' : 'No links opened since Forge started.' }}</p>
+        <ul v-else class="list-group">
+          <li v-for="(device, index) in devices" :key="index">
+            <span class="grow">{{ device.name }}</span>
+            <span class="state" :class="{ positive: device.online }">{{ device.online ? 'Online (estimated)' : 'Status unknown' }}</span>
+            <span v-if="device.seen" class="small muted">{{ app === 'codex' ? 'Seen' : 'Opened' }} {{ relative(device.seen) }}</span>
+          </li>
+        </ul>
+        <p v-if="devices?.length && app === 'codex'" class="small muted">Online means Codex saw activity in the last minute.</p>
+      </div>
       <div v-if="scan" class="scan">
         <QrCode :text="scan" :label="`QR code that opens ${text.title}`" />
         <div>
@@ -146,7 +167,15 @@ function send(event: Event) {
 .app { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .pair { justify-self: start; }
 header, .answer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-h3, p { margin: 0; }
+h3, h4, p { margin: 0; }
+.devices { display: grid; gap: 6px; min-width: 0; }
+.devices .list-group { border: 0; }
+.devices li { flex-wrap: wrap; padding-inline: 0; }
+.devices .grow { min-width: 0; font-weight: 600; }
+.devices li .small { text-align: end; }
+@media (max-width: 767px) {
+  .devices li .small { flex-basis: 100%; text-align: start; }
+}
 .answer > .input-group { flex: 1; min-width: 0; }
 .line { height: 18px; }
 .steps { display: grid; gap: 4px; }

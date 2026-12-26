@@ -12,7 +12,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from scuti_forge import Forge, Invalid, NotFound
-from scuti_forge.phone import PhoneApp
+from scuti_forge.phone import Device, PhoneApp
 from scuti_tool_common.admin_auth import AttemptGate, AuthError
 
 from .access import KeyStore, can_use
@@ -32,6 +32,7 @@ def register_admin(
     auth: SessionAuth,
 ) -> None:
     password_gate = AttemptGate()
+    devices: dict[tuple[str, float, str], dict[str, Device]] = {}
     invitations: dict[tuple[str, float, str], tuple[str, float, str]] = {}
 
     async def denied(request: Request) -> Response | None:
@@ -95,6 +96,7 @@ def register_admin(
             for key in list(invitations):
                 if key[0] == name:
                     del invitations[key]
+                    devices.pop(key, None)
             return JSONResponse({"ok": True})
         data = await read_json(request)
         kwargs: dict[str, Any] = {}
@@ -153,19 +155,34 @@ def register_admin(
             token = secrets.token_urlsafe(24)
             expires = time.monotonic() + 600
             invitations[key] = token, expires, target
+        history = tuple(reversed(devices.get(key, {}).values()))
         if not token:
-            return PhoneApp("on", paired=True)
-        return PhoneApp("on", link=target, invite=token if expires > time.monotonic() else "")
+            return PhoneApp("on", paired=True, devices=history)
+        return PhoneApp("on", link=target, invite=token if expires > time.monotonic() else "", devices=history)
 
     @mcp.custom_route("/forge/device", methods=["POST"])
     async def claim_device(request: Request) -> Response:
-        token = (await read_json(request, 128)).get("token")
+        body = await read_json(request, 256)
+        token = body.get("token")
         if isinstance(token, str) and len(token) == 32:
             for key, (pending, expires, target) in invitations.items():
                 if token == pending and expires > time.monotonic():
                     invitations[key] = "", expires, target
+                    browser = body.get("browser")
+                    if not isinstance(browser, str) or len(browser) != 32:
+                        browser = secrets.token_hex(16)
+                    name = next((label for label in ("iPhone", "iPad", "Android", "Windows", "Mac", "Linux")
+                                 if label in request.headers.get("user-agent", "")), "Browser")
+                    history = devices.setdefault(key, {})
+                    history.pop(browser, None)
+                    history[browser] = Device(name, int(time.time()))
                     return Response(status_code=204)
         return JSONResponse({"error": "This link was used or expired."}, status_code=404)
+
+    @route("/forge/admin/sandboxes/{name}/phone/codex/devices", ["GET"])
+    async def codex_devices(request: Request) -> Response:
+        clients = await forge.phone.codex_devices(request.path_params["name"])
+        return JSONResponse([asdict(client) for client in clients], headers={"Cache-Control": "no-store"})
 
     @route("/forge/admin/sandboxes/{name}/phone/{app}/pair", ["POST"])
     async def pair_device(request: Request) -> Response:

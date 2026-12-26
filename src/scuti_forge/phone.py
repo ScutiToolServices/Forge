@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
 from .jobs import SandboxJobs
-from .phone_scripts import ANSWER_SCRIPT, APP_SCRIPTS, AWAKE_COMMAND, LOOK_SCRIPT, PAIR_SCRIPT, START_SCRIPT, STOP_SCRIPT
+from .phone_scripts import ANSWER_SCRIPT, APP_SCRIPTS, AWAKE_COMMAND, DEVICE_SCRIPT, LOOK_SCRIPT, PAIR_SCRIPT, START_SCRIPT, STOP_SCRIPT
 from .runner import Runner
 from .types import ForgeError, Invalid, Sandbox
 
@@ -29,6 +29,30 @@ ANSWER_RE = re.compile(r"[\w.~#-]{10,1000}")
 
 
 @dataclass(frozen=True)
+class Device:
+    name: str
+    seen: int | None
+    online: bool | None = None
+
+
+def codex_devices(clients: list[dict]) -> list[Device]:
+    now = time.time()
+    devices = []
+    for client in clients:
+        if not isinstance(client, dict):
+            continue
+        label = next((value.strip() for key in ("displayName", "deviceModel", "platform", "deviceType")
+                      if isinstance(value := client.get(key), str) and value.strip()), "Codex device")
+        seen = client.get("lastSeenAt")
+        if type(seen) is not int or not 0 < seen < 10**14:
+            seen = None
+        elif seen > 10**12:
+            seen //= 1000
+        devices.append(Device(label[:100], seen, True if seen and 0 <= now - seen <= 60 else None))
+    return devices
+
+
+@dataclass(frozen=True)
 class PhoneApp:
     step: str = "off"  # off, or one of STEPS
     link: str = ""
@@ -36,6 +60,7 @@ class PhoneApp:
     error: str = ""
     paired: bool = False
     invite: str = ""
+    devices: tuple[Device, ...] = ()
 
 
 def _codex_pairing(screen: str) -> PhoneApp | None:
@@ -102,6 +127,20 @@ class Phone:
             return off | {app: read_screen(app, *map(str, found[app])) for app in APP_SCRIPTS if app in found}
         except (ValueError, TypeError) as exc:
             raise ForgeError("the sandbox did not answer") from exc
+
+    async def codex_devices(self, name: str) -> list[Device]:
+        await self._runner.record(name)
+        if name in self._runner.closed or await self._runner.backend.state(name) != "running":
+            return []
+        result = await self._runner.backend.exec(name, ["/bin/sh", "-c", DEVICE_SCRIPT], timeout=15)
+        if result.exit_code == 0:
+            try:
+                clients = json.loads(result.output)
+                if isinstance(clients, list):
+                    return codex_devices(clients)
+            except ValueError:
+                pass
+        raise ForgeError("Codex device list unavailable.")
 
     async def pair_codex(self, name: str) -> None:
         async with self._turning:

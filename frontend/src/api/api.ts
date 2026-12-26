@@ -39,6 +39,11 @@ export interface SandboxNow {
 }
 /** An app in the sandbox that a phone can use. */
 export type PhoneAppName = 'claude' | 'codex'
+export interface PhoneDevice {
+  name: string
+  seen: number | null
+  online: boolean | null
+}
 export interface PhoneApp {
   step: 'off' | 'installing' | 'signin' | 'starting' | 'on' | 'failed'
   /** Where to sign in, or to open the connection. */
@@ -48,6 +53,7 @@ export interface PhoneApp {
   error: string
   paired: boolean
   invite: string
+  devices: PhoneDevice[]
 }
 /** `size` in bytes. */
 export interface Backup { file: string; size: number }
@@ -105,6 +111,7 @@ export interface Api {
   backUp(name: string): Promise<void>
   restore(name: string, file: string): Promise<void>
   listBackups(name: string): Promise<Backup[]>
+  getCodexDevices(name: string): Promise<PhoneDevice[]>
   getPhone(name: string): Promise<Record<PhoneAppName | 'bridge', PhoneApp>>
   /** Only starts it; `getPhone` tells how it goes. */
   pairDevice(name: string, app: PhoneAppName | 'bridge'): Promise<void>

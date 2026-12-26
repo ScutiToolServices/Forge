@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from scuti_forge import Forge, Invalid
-from scuti_forge.phone import read_screen
+from scuti_forge.phone import codex_devices, read_screen
 from scuti_forge.phone_scripts import AWAKE_COMMAND, CODEX_PROXY
 from scuti_forge.types import ExecResult
 from tests.test_forge import FakeBackend
@@ -32,6 +32,18 @@ class PhoneBackend(FakeBackend):
         self.ran.append(argv)
         looks = argv[0] == "python3" and "capture-pane" in argv[3]
         return ExecResult(0, json.dumps(self.found).encode() if looks else b"")
+
+
+def test_codex_device_activity(monkeypatch):
+    monkeypatch.setattr("scuti_forge.phone.time.time", lambda: 1_800_000_000)
+    devices = codex_devices([
+        {"displayName": "Phone", "clientId": "private", "lastSeenAt": 1_799_999_970_000},
+        {"platform": "ios", "lastSeenAt": 1_799_999_900},
+        {"deviceType": "tablet", "lastSeenAt": "invalid"},
+    ])
+    assert [(d.name, d.seen, d.online) for d in devices] == [
+        ("Phone", 1_799_999_970, True), ("ios", 1_799_999_900, None), ("tablet", None, None),
+    ]
 
 
 async def test_add_device_keeps_codex_running(tmp_path):

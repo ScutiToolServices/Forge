@@ -68,6 +68,7 @@ export function forgeApi(onSessionEnd: () => void): Api {
     backUp: (name) => send(`${sandbox(name)}/backups`, { method: 'POST' }),
     restore: (name, file) => send(`${sandbox(name)}/restore`, { method: 'POST', body: { file } }),
     listBackups: async (name) => (await send<{ backups: Backup[] }>(`${sandbox(name)}/backups`, { slow: true })).backups,
+    getCodexDevices: (name) => send(`${sandbox(name)}/phone/codex/devices`),
     getPhone: (name) => send<Record<PhoneAppName | 'bridge', PhoneApp>>(`${sandbox(name)}/phone`),
     pairDevice: (name, app) => send(`${sandbox(name)}/phone/${app}/pair`, { method: 'POST', slow: true }),
     startPhone: (name, app) => send(`${sandbox(name)}/phone/${app}`, { method: 'POST', slow: true }),

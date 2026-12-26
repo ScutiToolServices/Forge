@@ -48,6 +48,18 @@ with unix_connect(info["socketPath"], uri="ws://localhost/", open_timeout=5, clo
                         "capabilities": {"experimentalApi": True}}, 1)
     send("initialized")
     action = sys.argv[1]
+    if action == "devices":
+        status = send("remoteControl/status/read", request_id=2)
+        params = {"environmentId": status["environmentId"], "limit": 50}
+        clients = []
+        for request_id in range(3, 7):
+            page = send("remoteControl/client/list", params, request_id)
+            clients.extend(page["data"])
+            if not page.get("nextCursor"):
+                break
+            params["cursor"] = page["nextCursor"]
+        print(json.dumps(clients))
+        sys.exit()
     if action == "status":
         result = send("remoteControl/pairing/status", {"pairingCode": sys.stdin.read()}, 2)
         print(json.dumps(result["claimed"]))
@@ -61,6 +73,13 @@ with unix_connect(info["socketPath"], uri="ws://localhost/", open_timeout=5, clo
                 status = event["params"]["status"]
         if status != "connected":
             sys.exit("Codex remote control could not connect (" + status + "). Check account access and network.")
+'''
+
+DEVICE_SCRIPT = rf'''
+export PATH="$HOME/.local/bin:$PATH"
+PYTHONPATH="{FOLDER}/ws15" timeout 12 python3 - devices <<'PY'
+{CODEX_PROXY}
+PY
 '''
 
 _CODEX_CONTROL = rf'''
