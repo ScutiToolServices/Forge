@@ -8,6 +8,7 @@
 - New network choice “Internet only”: sandbox code cannot reach the server, the router or other devices at home.
 - A sandbox shows its CPU, memory, processes, jobs and disk use, and the free disk of the server.
 - Web apps open from other devices, with an SSH command or with links through a domain set in Settings.
+- Progress of a rebuild, backup or restore stays in view under the name of the sandbox. The list of sandboxes can be collapsed.
 - Settings shows the log of the image build.
 - Commands and logs wrap long lines.
 - Only the owner of a sandbox and the admin can delete it. A token it is shared with no longer can.

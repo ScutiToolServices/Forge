@@ -94,12 +94,14 @@ async function remove() {
     <button class="icon-button" type="button" aria-label="Stop" title="Stop" :disabled="sandbox.state !== 'running' || locked" @click="turn($event, 'stopped')"><Icon name="stop" /></button>
     <button class="icon-button error" type="button" aria-haspopup="dialog" aria-label="Delete sandbox" title="Delete sandbox" :disabled="turning || !!working" @click="deleting = true"><Icon name="trash" /></button>
   </header>
-  <div class="split-body body">
-    <div v-if="working" class="work" role="status">
-      <span>{{ working.doing }}…{{ working.stops ? ' The sandbox stays closed until it is done.' : '' }}</span>
+  <div v-if="working || work?.error" class="work">
+    <template v-if="working">
+      <span role="status">{{ working.doing }}…{{ working.stops ? ' The sandbox stays closed until it is done.' : '' }}</span>
       <progress class="progress" :aria-label="working.doing" />
-    </div>
-    <AlertBox v-else-if="work?.error" tone="error" :title="`The last ${work.action} did not work`">{{ work.error }}</AlertBox>
+    </template>
+    <AlertBox v-else-if="work" tone="error" :title="`The last ${work.action} did not work`">{{ work.error }}</AlertBox>
+  </div>
+  <div class="split-body body">
     <AlertBox v-if="sandbox.state === 'missing' && !locked" tone="error">Its container is gone from Docker. Press Rebuild to make it again with the files that are left.</AlertBox>
     <dl>
       <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
@@ -171,7 +173,9 @@ async function remove() {
 dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 16px 24px; margin: 0; }
 .tools { display: flex; gap: 2px; }
 .about { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.work { display: grid; gap: 8px; }
+.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; flex: none; padding: 12px 16px; border-block-end: 1px solid var(--line); background: var(--surface); }
+/* There the whole panel scrolls. */
+@media (max-height: 480px) { .work { position: sticky; top: 0; z-index: 1; } }
 .newer { color: var(--accent); }
 dt { color: var(--muted); font-size: 12px; }
 dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
