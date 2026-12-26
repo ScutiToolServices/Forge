@@ -1,11 +1,13 @@
 """Phone apps: what a sandbox may put on the page, and what may be typed into it."""
 import json
+import subprocess
+import sys
 
 import pytest
 
 from scuti_forge import Forge, Invalid
 from scuti_forge.phone import read_screen
-from scuti_forge.phone_scripts import AWAKE_COMMAND
+from scuti_forge.phone_scripts import AWAKE_COMMAND, CODEX_PROXY
 from scuti_forge.types import ExecResult
 from tests.test_forge import FakeBackend
 
@@ -43,6 +45,21 @@ def test_screens():
     assert read_screen("claude", "<b>", CLAUDE_LOGIN).step == "off"
     assert read_screen("claude", "failed", "\n\nError: no\n").error == "Error: no"
     assert "'#{session_id}'" in AWAKE_COMMAND.format(app="codex") and "'=codex:'" in AWAKE_COMMAND.format(app="codex")
+
+
+@pytest.mark.parametrize("action", ["enable", "disable"])
+def test_shared_codex_proxy(action, monkeypatch):
+    from io import StringIO
+    from unittest.mock import Mock
+
+    proxy = Mock(stdin=StringIO(), stdout=StringIO('{"id":1,"result":{}}\n{"id":2,"result":{}}\n'))
+    monkeypatch.setattr(subprocess, "Popen", Mock(return_value=proxy))
+    monkeypatch.setattr(sys, "argv", ["-", action])
+    exec(CODEX_PROXY, {})
+    requests = [json.loads(line) for line in proxy.stdin.getvalue().splitlines()]
+    assert [request["method"] for request in requests] == ["initialize", "initialized", f"remoteControl/{action}"]
+    assert requests[-1]["params"] == {"ephemeral": True}
+    proxy.terminate.assert_called_once()
 
 
 async def test_code_goes_only_to_a_waiting_sign_in(tmp_path):

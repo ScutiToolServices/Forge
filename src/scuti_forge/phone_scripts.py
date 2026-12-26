@@ -20,10 +20,60 @@ AWAKE_COMMAND = (
     f'while {TMUX} has-session -t "$id" 2>/dev/null; do sleep 5; done'
 )
 
-STOP_SCRIPT = rf'''
+# Use the desktop server's socket without taking ownership of its process.
+CODEX_PROXY = r'''
+import json, subprocess, sys
+
+proxy = subprocess.Popen(["codex", "app-server", "proxy"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True)
+
+def send(method, params=None, request_id=None):
+    message = {"method": method}
+    if params is not None:
+        message["params"] = params
+    if request_id is not None:
+        message["id"] = request_id
+    print(json.dumps(message), file=proxy.stdin, flush=True)
+    if request_id is None:
+        return
+    for line in proxy.stdout:
+        response = json.loads(line)
+        if response.get("id") == request_id:
+            if "result" not in response:
+                sys.exit("Codex rejected " + method)
+            return
+    sys.exit("Codex disconnected during " + method)
+
+try:
+    send("initialize", {"clientInfo": {"name": "forge", "version": "1"},
+                        "capabilities": {"experimentalApi": True}}, 1)
+    send("initialized")
+    send("remoteControl/" + sys.argv[1], {"ephemeral": True}, 2)
+finally:
+    proxy.terminate()
+    proxy.wait()
+'''
+
+_CODEX_CONTROL = rf'''
+remote_control() {{
+  timeout 15 python3 - "$1" <<'PY'
+{CODEX_PROXY}
+PY
+}}
+shared={FOLDER}/codex.shared
+'''
+
+STOP_SCRIPT = _CODEX_CONTROL + rf'''
 {TMUX} kill-session -t "=$1" 2>/dev/null
 rm -f {FOLDER}/"$1.step"
-[ "$1" != codex ] || PATH="$HOME/.local/bin:$PATH" timeout 15 codex remote-control stop >/dev/null 2>&1
+if [ "$1" = codex ]; then
+  export PATH="$HOME/.local/bin:$PATH"
+  if [ -f "$shared" ]; then
+    remote_control disable && rm -f "$shared"
+  else
+    timeout 15 codex remote-control stop >/dev/null 2>&1
+  fi
+fi
 exit 0
 '''
 
@@ -87,7 +137,7 @@ claude remote-control --name "Forge $name" --spawn same-dir
 fail
 '''
 
-CODEX_SCRIPT = _COMMON + r'''
+CODEX_SCRIPT = _COMMON + _CODEX_CONTROL + r'''
 export CODEX_NON_INTERACTIVE=1
 command -v codex >/dev/null || install https://chatgpt.com/codex/install.sh sh
 mkdir -p ~/.codex
@@ -96,7 +146,15 @@ mkdir -p ~/.codex
 codex login status >/dev/null 2>&1 || { step signin; codex login --device-auth || fail; }
 clear
 step starting
-codex remote-control start || fail
+if output=$(codex remote-control start 2>&1); then
+  rm -f "$shared"
+else
+  printf '%s\n' "$output"
+  [[ "$output" == *"app server is running but is not managed by codex app-server daemon"* ]] || fail
+  touch "$shared" || fail
+  remote_control enable || fail
+  clear
+fi
 for try in 1 2 3; do codex remote-control pair && break; [ "$try" = 3 ] && fail; sleep 3; done
 step on
 while pgrep -f 'codex.*app-server' >/dev/null; do sleep 10; done
