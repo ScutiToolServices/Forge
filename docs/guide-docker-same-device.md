@@ -43,5 +43,6 @@ Data stays in the `forge_data` volume. Sandboxes are separate containers, so `do
 | `Docker is not reachable` | Start Docker Desktop |
 | `Sandbox image is not built` | Press **Build** in **Settings** on the web page |
 | The build of the image failed | Read **Build log** in **Settings** |
-| `Set a backup folder in Settings first` | Fill in **Backup folder** in **Settings** |
+| `Backups are off` | Turn on **Backups** in **Settings** |
+| Backups are not on your Windows disk | With Docker Desktop, set **Backup folder** to a Windows folder such as `D:/ForgeBackups`. The default is a folder inside Docker Desktop |
 | Forgotten password | `run.bat`, option 4, then **The Docker service** |
