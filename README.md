@@ -147,7 +147,7 @@ Start-up values are in [the Docker guide](docs/guide-docker-same-device.md#setti
 
 **Rebuild** makes the container again from the current image. `/workspace`, `/home/agent` and the settings stay. Running programs stop, and anything installed elsewhere is lost. The first rebuild of a sandbox made before this version also moves its home folder to its own volume.
 
-A **backup** is one `.tar.gz` file with the workspace and the home folder (without `.cache`), in `<backup folder>/<sandbox>/`. It holds sign-ins and secrets, so keep the folder private. A running sandbox is not stopped for a backup, so a file that changes at that moment can be incomplete. A **restore** saves the present state first, then puts the files of the backup back; files made later stay. Backups stay when the sandbox is deleted.
+A **backup** is one `.tar.gz` file with the workspace and the home folder (without `.cache`), in `<backup folder>/<sandbox>/`. It holds sign-ins and secrets, so keep the folder private. A running sandbox is not stopped for a backup, so a file that changes at that moment can be incomplete. A **restore** saves the present state first, then puts the files of the backup back; files made later stay. Backups stay when the sandbox is deleted. A sandbox made before homes had their own volume must be rebuilt once before its first backup.
 
 ## Limits worth knowing
 

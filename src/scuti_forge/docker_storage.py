@@ -11,7 +11,7 @@ from aiodocker import Docker, DockerError
 from .docker_config import HOME, HOME_PREFIX, LIST, LOAD, SAVE, folder_mount, helper_config, home_mount, workspace_mount
 from .docker_errors import fail
 from .docker_helper import run_helper
-from .types import Backup, Sandbox
+from .types import Backup, ForgeError, Sandbox
 
 COPY_IMAGE = "forge-home-copy"
 WORK_TIMEOUT = 6 * 3600.0
@@ -40,11 +40,10 @@ async def delete_volume(client: Docker, name: str) -> None:
 
 
 async def _data_mounts(client: Docker, sandbox: Sandbox, read_only: bool) -> list[dict[str, Any]]:
-    mounts = [workspace_mount(sandbox, "/data/workspace", read_only)]
-    # Naming a missing volume would make an empty one.
-    if await has_volume(client, f"{HOME_PREFIX}{sandbox.name}"):
-        mounts.append(home_mount(sandbox.name, "/data/home", read_only))
-    return mounts
+    # Naming a missing volume would make an empty one, and a backup would lack the home folder.
+    if not await has_volume(client, f"{HOME_PREFIX}{sandbox.name}"):
+        raise ForgeError("Rebuild this sandbox once first: its home folder cannot be backed up or restored before that")
+    return [workspace_mount(sandbox, "/data/workspace", read_only), home_mount(sandbox.name, "/data/home", read_only)]
 
 
 async def save(client: Docker, image: str, sandbox: Sandbox, folder: str, file: str, keep: int) -> None:
