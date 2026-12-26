@@ -30,6 +30,7 @@ class Sandbox:
     state: str = "stopped"                # running | stopped | missing
     lan: bool = True                      # with network: may reach the local network too
     backed_up: float = 0.0                # last backup, 0 = never
+    phone: tuple[str, ...] = ()           # apps that turn on again when it starts
 
 
 @dataclass(frozen=True)

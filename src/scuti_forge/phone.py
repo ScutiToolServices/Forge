@@ -1,15 +1,21 @@
-"""Connects Claude Code and Codex in a sandbox to their phone apps."""
+"""Connects Claude Code and Codex in a sandbox to the other devices of their account."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 
 from .jobs import SandboxJobs
 from .phone_scripts import ANSWER_SCRIPT, APP_SCRIPTS, AWAKE_COMMAND, LOOK_SCRIPT, START_SCRIPT, STOP_SCRIPT
 from .runner import Runner
-from .types import ForgeError, Invalid
+from .types import ForgeError, Invalid, Sandbox
+
+logger = logging.getLogger(__name__)
+RETRY_SECONDS = 300.0  # doubles with every failure in a row
 
 STEPS = ("installing", "signin", "starting", "on", "failed")
 # The screen comes from the sandbox: only these sites may become a link on the page.
@@ -41,9 +47,12 @@ def read_screen(app: str, step: str, screen: str) -> PhoneApp:
 
 
 class Phone:
-    def __init__(self, runner: Runner, jobs: SandboxJobs) -> None:
+    def __init__(self, runner: Runner, jobs: SandboxJobs, lock: asyncio.Lock) -> None:
         self._runner = runner
         self._jobs = jobs
+        self._lock = lock  # for changes of a record
+        self._turning = asyncio.Lock()  # a press on the page and an automatic start take turns
+        self._retry: dict[tuple[str, str], tuple[float, float]] = {}  # not before, next wait
 
     async def look(self, name: str) -> dict[str, PhoneApp]:
         """Never starts the sandbox and never counts as activity."""
@@ -59,13 +68,52 @@ class Phone:
             raise ForgeError("the sandbox did not answer") from exc
 
     async def start(self, name: str, app: str) -> None:
-        """Again for an app that is on: makes a new connection."""
-        script = _script(app)
+        """Again for an app that is on: makes a new connection. From now on it starts with the sandbox."""
+        _script(app)
         if not (await self._runner.record(name)).network:
             raise Invalid("this sandbox has no network")
-        await self._runner.ensure_started(name)
-        await self._sh(name, START_SCRIPT, app, name, stdin=script.encode())
+        async with self._turning:
+            await self._runner.ensure_started(name)
+            self._retry.pop((name, app), None)
+            await self._open(name, app)
+            await self._remember(name, app, True)
+
+    async def run_due(self) -> None:
+        """Turns the apps on again that were on before their sandbox stopped or their connection broke."""
+        for record in await self._runner.store.list_all():
+            if record.phone and record.network:
+                try:
+                    await self._keep(record)
+                except Exception:
+                    logger.exception("Could not connect sandbox %s again", record.name)
+
+    async def _keep(self, record: Sandbox) -> None:
+        name = record.name
+        if name in self._runner.closed or await self._runner.backend.state(name) != "running":
+            for app in record.phone:
+                self._retry.pop((name, app), None)
+            return
+        async with self._turning:
+            wanted = (await self._runner.record(name)).phone
+            found = await self.look(name)
+            for app in wanted:
+                step = found[app].step
+                if step == "on":
+                    self._retry.pop((name, app), None)
+                elif step == "off" or (step == "failed" and time.monotonic() >= self._retry.get((name, app), (0.0, 0.0))[0]):
+                    await self._open(name, app)
+
+    async def _open(self, name: str, app: str) -> None:
+        _, wait = self._retry.get((name, app), (0.0, RETRY_SECONDS))
+        self._retry[name, app] = (time.monotonic() + wait, wait * 2)
+        await self._sh(name, START_SCRIPT, app, name, stdin=_script(app).encode())
         await self._jobs.run(name, AWAKE_COMMAND.format(app=app), timeout=0)
+
+    async def _remember(self, name: str, app: str, on: bool) -> None:
+        async with self._lock:
+            record = await self._runner.record(name)
+            others = tuple(one for one in record.phone if one != app)
+            await self._runner.store.update(replace(record, phone=(*others, app) if on else others))
 
     async def answer(self, name: str, app: str, code: str) -> None:
         """Types the code of the sign-in page."""
@@ -79,10 +127,11 @@ class Phone:
 
     async def stop(self, name: str, app: str) -> None:
         _script(app)
-        await self._runner.record(name)
         self._runner.check_open(name)
-        if await self._runner.backend.state(name) == "running":
-            await self._sh(name, STOP_SCRIPT, app)
+        async with self._turning:
+            await self._remember(name, app, False)
+            if await self._runner.backend.state(name) == "running":
+                await self._sh(name, STOP_SCRIPT, app)
 
     async def _sh(self, name: str, script: str, *args: str, stdin: bytes = b"") -> None:
         result = await self._runner.backend.exec(name, ["/bin/sh", "-c", script, "forge-phone", *args], stdin=stdin, timeout=30)

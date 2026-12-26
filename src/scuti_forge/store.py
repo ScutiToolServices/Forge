@@ -22,11 +22,12 @@ CREATE TABLE IF NOT EXISTS sandboxes (
     mount TEXT,
     grants TEXT NOT NULL,
     lan INTEGER NOT NULL DEFAULT 1,
-    backed_up REAL NOT NULL DEFAULT 0
+    backed_up REAL NOT NULL DEFAULT 0,
+    phone TEXT NOT NULL DEFAULT '[]'
 )
 """
 # Columns that a data folder of an older version does not have yet.
-_ADDED = {"lan": "INTEGER NOT NULL DEFAULT 1", "backed_up": "REAL NOT NULL DEFAULT 0"}
+_ADDED = {"lan": "INTEGER NOT NULL DEFAULT 1", "backed_up": "REAL NOT NULL DEFAULT 0", "phone": "TEXT NOT NULL DEFAULT '[]'"}
 
 
 def _row_to_sandbox(row: sqlite3.Row) -> Sandbox:
@@ -45,6 +46,7 @@ def _row_to_sandbox(row: sqlite3.Row) -> Sandbox:
         grants=tuple(json.loads(row["grants"])),
         lan=bool(row["lan"]),
         backed_up=float(row["backed_up"]),
+        phone=tuple(json.loads(row["phone"])),
     )
 
 
@@ -93,14 +95,14 @@ class Store:
     def _list_sync(self, conn: sqlite3.Connection) -> list[Sandbox]:
         rows = conn.execute(
             "SELECT name, owner, created, network, cpus, memory_mb, pids, "
-            "idle_minutes, mount, grants, lan, backed_up FROM sandboxes ORDER BY rowid"
+            "idle_minutes, mount, grants, lan, backed_up, phone FROM sandboxes ORDER BY rowid"
         ).fetchall()
         return [_row_to_sandbox(row) for row in rows]
 
     def _get_sync(self, conn: sqlite3.Connection, name: str) -> Sandbox | None:
         row = conn.execute(
             "SELECT name, owner, created, network, cpus, memory_mb, pids, "
-            "idle_minutes, mount, grants, lan, backed_up FROM sandboxes WHERE name = ?",
+            "idle_minutes, mount, grants, lan, backed_up, phone FROM sandboxes WHERE name = ?",
             (name,),
         ).fetchone()
         return None if row is None else _row_to_sandbox(row)
@@ -109,7 +111,7 @@ class Store:
         try:
             conn.execute(
                 "INSERT INTO sandboxes (name, owner, created, network, cpus, memory_mb, "
-                "pids, idle_minutes, mount, grants, lan, backed_up) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "pids, idle_minutes, mount, grants, lan, backed_up, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     sandbox.name,
                     sandbox.owner,
@@ -123,6 +125,7 @@ class Store:
                     json.dumps(list(sandbox.grants)),
                     int(sandbox.lan),
                     sandbox.backed_up,
+                    json.dumps(list(sandbox.phone)),
                 ),
             )
             conn.commit()
@@ -133,7 +136,7 @@ class Store:
     def _update_sync(self, conn: sqlite3.Connection, sandbox: Sandbox) -> None:
         cursor = conn.execute(
             "UPDATE sandboxes SET owner = ?, network = ?, cpus = ?, memory_mb = ?, pids = ?, "
-            "idle_minutes = ?, grants = ?, lan = ?, backed_up = ? WHERE name = ?",
+            "idle_minutes = ?, grants = ?, lan = ?, backed_up = ?, phone = ? WHERE name = ?",
             (
                 sandbox.owner,
                 int(sandbox.network),
@@ -144,6 +147,7 @@ class Store:
                 json.dumps(list(sandbox.grants)),
                 int(sandbox.lan),
                 sandbox.backed_up,
+                json.dumps(list(sandbox.phone)),
                 sandbox.name,
             ),
         )
