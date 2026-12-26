@@ -89,7 +89,7 @@ button.error:not(.icon-button):not(.secondary):hover:not(:disabled) { color: var
 .dot.ok { background: var(--positive); }
 .dot.running { background: var(--accent); }
 .dot.fail { background: var(--error); }
-pre { padding: 8px 10px; background: var(--bg); border-radius: var(--radius); margin: 0; overflow: auto; font-size: 12px; }
+pre { padding: 8px 10px; background: var(--bg); border-radius: var(--radius); margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 :is(p, li) code:not(pre code) { background: var(--code-bg); border-radius: var(--radius); padding: 2px 7px; font-size: .9em; }
 
 /* Scrollbars: keep the gutter, thumb only, no arrow buttons. */
