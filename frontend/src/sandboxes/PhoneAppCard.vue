@@ -203,15 +203,15 @@ h3, h4, p { margin: 0; }
 .devices { display: grid; gap: 6px; min-width: 0; }
 .devices .list-group { border: 0; }
 .devices .list-group > li { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 0; }
-.devices .list-group > li > button { width: auto; padding: 0; min-height: 0; }
-.devices .list-group > li > .icon-button { position: relative; width: 32px; }
+.devices .list-group > li > .row-open { width: auto; }
+.devices .list-group > li > .icon-button { position: relative; } /* above the press area of the row */
 .devices li:has(.row-open:hover) { background: var(--hover); }
 .devices li:has(.row-open:active) { background: var(--pressed-bg); }
 .devices .grow { min-width: 0; font-weight: 600; }
 .devices li .small { text-align: end; }
 @media (max-width: 767px) {
   .devices .list-group > li { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; }
-  .devices .list-group > li > .icon-button { width: 44px; grid-column: 3; grid-row: 1 / span 2; }
+  .devices .list-group > li > .icon-button { grid-column: 3; grid-row: 1 / span 2; }
   .devices li .small { grid-column: 1 / 3; text-align: start; }
 }
 .answer > .input-group { flex: 1; min-width: 0; }

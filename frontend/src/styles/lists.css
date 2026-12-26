@@ -16,10 +16,10 @@
 /* Rows of text, links or buttons in one box. */
 .list-group { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); list-style: none; overflow: clip; }
 .list-group > li + li { border-top: 1px solid var(--line); }
-.list-group > li:not(:has(> :is(a, button))), .list-group > li > :is(a, button) { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; }
-.list-group > li > :is(a, button) { border: 0; border-radius: 0; color: var(--text); text-align: start; text-decoration: none; }
-.list-group > li > :is(a, button):hover:not(:disabled) { background: var(--hover); }
-.list-group > li > :is(a, button):active:not(:disabled) { background: var(--pressed-bg); transform: none; }
+.list-group > li:not(:has(> :is(a, button))), .list-group > li > :is(a, button):not(:where(.icon-button)) { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; }
+.list-group > li > :is(a, button):not(:where(.icon-button)) { border: 0; border-radius: 0; color: var(--text); text-align: start; text-decoration: none; }
+.list-group > li > :is(a, button):not(:where(.icon-button)):hover:not(:disabled) { background: var(--hover); }
+.list-group > li > :is(a, button):not(:where(.icon-button)):active:not(:disabled) { background: var(--pressed-bg); transform: none; }
 .list-group > li > [aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .list-group :focus-visible { outline-offset: -2px; }
 
