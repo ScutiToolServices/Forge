@@ -78,6 +78,10 @@ class Phone:
             await self._open(name, app)
             await self._remember(name, app, True)
 
+    def retry_now(self, name: str) -> None:
+        for app in APP_SCRIPTS:
+            self._retry.pop((name, app), None)
+
     async def run_due(self) -> None:
         """Turns the apps on again that were on before their sandbox stopped or their connection broke."""
         for record in await self._runner.store.list_all():
@@ -90,8 +94,7 @@ class Phone:
     async def _keep(self, record: Sandbox) -> None:
         name = record.name
         if name in self._runner.closed or await self._runner.backend.state(name) != "running":
-            for app in record.phone:
-                self._retry.pop((name, app), None)
+            self.retry_now(name)
             return
         async with self._turning:
             wanted = (await self._runner.record(name)).phone

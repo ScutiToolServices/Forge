@@ -60,6 +60,7 @@ export function forgeApi(onSessionEnd: () => void): Api {
     createSandbox: (fields) => send<Sandbox>('forge/admin/sandboxes', { method: 'POST', body: fields, slow: true }),
     startSandbox: (name) => send(`${sandbox(name)}/start`, { method: 'POST', slow: true }),
     stopSandbox: (name) => send(`${sandbox(name)}/stop`, { method: 'POST', slow: true }),
+    restartSandbox: (name) => send(`${sandbox(name)}/restart`, { method: 'POST', slow: true }),
     deleteSandbox: (name) => send(sandbox(name), { method: 'DELETE', slow: true }),
     editSandbox: (name, changes) => send<Sandbox>(sandbox(name), { method: 'PATCH', body: changes, slow: true }),
     getNow: (name) => send<SandboxNow>(`${sandbox(name)}/now`),

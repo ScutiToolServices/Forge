@@ -4,6 +4,7 @@
 
 - The web page keeps you logged in for 30 days on a device, also after a reload, a restart or an update. **Sign out** ends it on that device, a password reset on all devices.
 - **All devices** in a sandbox: one button each to use the same Claude and Codex chats on your phone and every computer, and a link to ClaudeBridge on the same server. Once on, it turns on again whenever the sandbox starts. QR codes open Claude and ClaudeBridge on the phone.
+- A **Restart** button for each sandbox.
 - **Rebuild** makes a sandbox again from the current image and keeps its files, home folder and sign-ins. The page shows when a sandbox is behind. After this update, press **Build** in Settings, then **Rebuild** in each sandbox.
 - Backups of the workspace and the home folder, by hand or every few hours, to a folder on the server. Turn them on in Settings. A restore saves the present state first.
 - Idle stop, CPUs, memory, processes and network of a sandbox can be changed after it is made.

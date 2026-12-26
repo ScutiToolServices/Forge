@@ -175,6 +175,11 @@ def register_admin(
         await forge.stop(name)
         return JSONResponse({"ok": True})
 
+    @route("/forge/admin/sandboxes/{name}/restart", ["POST"])
+    async def admin_restart(request: Request) -> Response:
+        await forge.restart(request.path_params["name"])
+        return JSONResponse({"ok": True})
+
     @route("/forge/admin/sandboxes/{name}/open", ["POST"])
     async def admin_open(request: Request) -> Response:
         name = request.path_params["name"]

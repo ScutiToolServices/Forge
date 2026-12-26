@@ -107,6 +107,10 @@ async def test_an_app_turns_on_again_with_its_sandbox(tmp_path, monkeypatch):
         clock[0] += 301
         assert await opened() == 1
 
+        assert await opened() == 0
+        await forge.restart("box")
+        assert forge.backend.states["box"] == "running" and await opened() == 1, "a restart does not wait"
+
         await forge.phone.stop("box", "claude")
         forge.backend.found = {}
         assert await opened() == 0

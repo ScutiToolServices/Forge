@@ -94,6 +94,7 @@ export interface Api {
   createSandbox(fields: NewSandbox): Promise<Sandbox>
   startSandbox(name: string): Promise<void>
   stopSandbox(name: string): Promise<void>
+  restartSandbox(name: string): Promise<void>
   deleteSandbox(name: string): Promise<void>
   editSandbox(name: string, changes: SandboxChanges): Promise<Sandbox>
   getNow(name: string): Promise<SandboxNow>

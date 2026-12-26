@@ -105,6 +105,8 @@ def test_admin_edits_watches_and_backs_up(tmp_path):
         assert app.state.forge.upkeep.plan().folder == "/DATA/ForgeBackups"
         assert client.get(f"{box}/phone").json()["codex"] == {"step": "off", "link": "", "code": "", "error": ""}
         assert client.post(f"{box}/phone/bash").status_code == 400
+        assert client.post(f"{box}/restart").json() == {"ok": True}
+        assert client.post("/forge/admin/sandboxes/none/restart").status_code == 404
         assert client.post(f"{box}/phone/claude/code", json={"code": "x"}).status_code == 400
         client.post(f"{box}/start")
         now = client.get(f"{box}/now").json()

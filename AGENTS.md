@@ -151,6 +151,7 @@ class Forge:
     upkeep: Upkeep                                 # rebuild, backup, backups, restore; background work, `work(name)` tells how it goes
     async def start(self, name: str) -> None: ...
     async def stop(self, name: str) -> None: ...
+    async def restart(self, name: str) -> None: ...
     async def delete(self, name: str) -> None: ...
     # The calls below start a stopped sandbox first.
     async def run(self, name: str, command: str, timeout: float = 60, cwd: str = "/workspace") -> JobStatus: ...
@@ -236,7 +237,7 @@ Admin routes need header `X-Admin-Password` (check it as `scuti_tool_common.admi
 | `POST`, `DELETE /forge/admin/sandboxes/{name}/phone/{app}` | turns it on or off; only starts the work |
 | `POST /forge/admin/sandboxes/{name}/phone/{app}/code` | `{code}` of the sign-in page |
 | `GET /forge/admin/build-log` | `{log}` |
-| `POST /forge/admin/sandboxes/{name}/start`, `/stop` | `{ok: true}` |
+| `POST /forge/admin/sandboxes/{name}/start`, `/stop`, `/restart` | `{ok: true}` |
 | `POST /forge/admin/sandboxes/{name}/open` | `{port}` gives `{url}` |
 | `POST /forge/admin/sandboxes/{name}/upload?dest=`, `GET .../download?path=` | as under `/api` |
 | `GET`, `POST /forge/admin/keys`; `DELETE /forge/admin/keys/{id}` | `{keys:[...]}`; `{name, public_key, owner}` |

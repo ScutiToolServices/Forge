@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { useApi } from '../api/api'
 import type { Sandbox } from '../api/api'
 import { ApiError } from '../api/http'
-import { change, useData } from '../lib/data'
+import { change, refresh, useData } from '../lib/data'
 import { networkLabel } from '../lib/network'
 import { relative, when } from '../lib/format'
 import { useOwners } from '../lib/owners'
@@ -58,18 +58,26 @@ const facts = computed(() => {
   ]
 })
 
-async function turn(event: MouseEvent, next: 'running' | 'stopped') {
+const TURNS = {
+  start: { call: api.startSandbox, tip: 'Started', state: 'running' },
+  restart: { call: api.restartSandbox, tip: 'Restarted', state: 'running' },
+  stop: { call: api.stopSandbox, tip: 'Stopped', state: 'stopped' },
+} as const
+async function turn(event: MouseEvent, action: keyof typeof TURNS) {
   if (turning.value) return
   turning.value = true
   const { name } = props.sandbox
-  const on = next === 'running'
+  const { call, tip, state: next } = TURNS[action]
   const result = await press(event.currentTarget as HTMLElement, async () => {
-    await (on ? api.startSandbox(name) : api.stopSandbox(name))
+    await call(name)
     await change(api, 'sandboxes', (all) => all.map((one) => one.name === name ? { ...one, state: next } : one))
-  }, { lazy: true, tip: on ? 'Started' : 'Stopped', failTip: 'Failed' })
+  }, { lazy: true, tip, failTip: 'Failed' })
   turning.value = false
   // Any other error is a request that signing out stopped.
-  if (result?.error instanceof ApiError) toast(`${name}: ${result.error.message}`, 'error')
+  if (result?.error instanceof ApiError) {
+    toast(`${name}: ${result.error.message}`, 'error')
+    refresh(api, 'sandboxes').catch(() => {}) // a failed restart can leave it stopped
+  }
 }
 function files(up: boolean) {
   upload.value = up
@@ -90,10 +98,13 @@ async function remove() {
 <template>
   <header class="split-head">
     <RouterLink class="icon-button split-back" to="/sandboxes" aria-label="Back to the list" title="Back to the list"><Icon name="chevron" /></RouterLink>
-    <h3 class="name" :title="sandbox.name">{{ sandbox.name }}</h3>
-    <span class="state grow" :class="state.tone" role="status">{{ state.label }}</span>
-    <button class="icon-button" type="button" aria-label="Start" title="Start" :disabled="sandbox.state !== 'stopped' || locked" @click="turn($event, 'running')"><Icon name="play" /></button>
-    <button class="icon-button" type="button" aria-label="Stop" title="Stop" :disabled="sandbox.state !== 'running' || locked" @click="turn($event, 'stopped')"><Icon name="stop" /></button>
+    <div class="title grow">
+      <h3 class="name" :title="sandbox.name">{{ sandbox.name }}</h3>
+      <span class="state" :class="state.tone" role="status">{{ state.label }}</span>
+    </div>
+    <button class="icon-button" type="button" aria-label="Start" title="Start" :disabled="sandbox.state !== 'stopped' || locked" @click="turn($event, 'start')"><Icon name="play" /></button>
+    <button class="icon-button" type="button" aria-label="Restart" title="Restart" :disabled="sandbox.state !== 'running' || locked" @click="turn($event, 'restart')"><Icon name="retry" /></button>
+    <button class="icon-button" type="button" aria-label="Stop" title="Stop" :disabled="sandbox.state !== 'running' || locked" @click="turn($event, 'stop')"><Icon name="stop" /></button>
     <button class="icon-button error" type="button" aria-haspopup="dialog" aria-label="Delete sandbox" title="Delete sandbox" :disabled="turning || !!working" @click="deleting = true"><Icon name="trash" /></button>
   </header>
   <div v-if="working || work?.error" class="work">
@@ -177,7 +188,9 @@ async function remove() {
 </template>
 
 <style scoped>
-.name { min-width: 0; margin-inline-end: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title { display: flex; align-items: center; gap: 16px; min-width: 0; }
+@media (max-width: 767px) { .title { display: grid; gap: 2px; } }
+.name { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 16px 24px; margin: 0; }
 .tools { display: flex; gap: 2px; }
