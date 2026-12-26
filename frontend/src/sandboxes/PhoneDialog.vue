@@ -11,7 +11,7 @@ const id = useId()
 
 <template>
   <AppDialog v-model:open="open" :labelledby="`${id}-title`" data-size="medium">
-    <h2 :id="`${id}-title`">Use {{ sandbox.name }} on your phone</h2>
+    <h2 :id="`${id}-title`">Use {{ sandbox.name }} on all your devices</h2>
     <div class="dialog-body"><PhoneAppList v-if="open" :sandbox="sandbox" /></div>
     <div class="dialog-actions"><button class="primary" type="button" autofocus @click="open = false">Close</button></div>
   </AppDialog>

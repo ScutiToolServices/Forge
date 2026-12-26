@@ -123,9 +123,9 @@ async function remove() {
         </div>
       </li>
       <li>
-        <span class="grow about"><strong>Phone</strong><span class="small muted">Use Claude, Codex or ClaudeBridge in this sandbox from your phone</span></span>
+        <span class="grow about"><strong>All devices</strong><span class="small muted">The same Claude and Codex chats on your phone and every computer</span></span>
         <div class="tools">
-          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Use on your phone" title="Use on your phone" :disabled="locked" @click="phoning = true"><Icon name="phone" /></button>
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Use on all your devices" title="Use on all your devices" :disabled="locked" @click="phoning = true"><Icon name="phone" /></button>
         </div>
       </li>
       <li>

@@ -68,3 +68,47 @@ async def test_code_goes_only_to_a_waiting_sign_in(tmp_path):
             await forge.phone.start("shut", "claude")
     finally:
         await forge.close()
+
+
+async def test_an_app_turns_on_again_with_its_sandbox(tmp_path, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr("scuti_forge.phone.time.monotonic", lambda: clock[0])
+    forge = Forge(PhoneBackend(), tmp_path)
+    await forge.open()
+
+    async def opened():
+        forge.backend.ran.clear()
+        await forge.phone.run_due()
+        return sum("new-session" in " ".join(argv) for argv in forge.backend.ran)
+
+    try:
+        await forge.create("box", "admin")
+        await forge.start("box")
+        assert await opened() == 0, "never turned on"
+        await forge.phone.start("box", "claude")
+        forge.backend.found = {"claude": ["on", ""]}
+        assert await opened() == 0
+        await forge.stop("box")
+        assert await opened() == 0 and forge.backend.states["box"] == "stopped", "never starts a sandbox"
+        await forge.close()
+
+        forge = Forge(forge.backend, tmp_path)
+        await forge.open()
+        await forge.start("box")
+        forge.backend.found = {}
+        assert await opened() == 1, "also after a restart of Forge"
+
+        forge.backend.found = {"claude": ["failed", "no network"]}
+        assert await opened() == 0
+        clock[0] += 301
+        assert await opened() == 1
+        clock[0] += 301
+        assert await opened() == 0, "waits longer every time"
+        clock[0] += 301
+        assert await opened() == 1
+
+        await forge.phone.stop("box", "claude")
+        forge.backend.found = {}
+        assert await opened() == 0
+    finally:
+        await forge.close()

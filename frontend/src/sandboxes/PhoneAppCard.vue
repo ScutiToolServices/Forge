@@ -9,11 +9,11 @@ import InputGroup from '../ui/InputGroup.vue'
 import QrCode from '../ui/QrCode.vue'
 import { press } from '../ui/usePress'
 
-/** One app of the sandbox on the phone: turns it on, and shows the one thing to do next. */
+/** One app of the sandbox for all devices of its account: turns it on, and shows the one thing to do next. */
 const props = defineProps<{ sandbox: string; app: PhoneAppName; now?: PhoneApp }>()
 const emit = defineEmits<{ changed: [] }>()
 const APPS = {
-  claude: { title: 'Claude', where: 'It opens in the Claude app, signed in with the same account. Later you find it there under Code.', needs: 'Needs a paid Claude plan.' },
+  claude: { title: 'Claude', where: 'It opens in the Claude app, signed in with the same account.', needs: 'Needs a paid Claude plan.' },
   codex: { title: 'Codex', where: 'In the ChatGPT app on your phone, sign in with the same account, open Codex, add a device and enter this code. The device has a name of letters and numbers.', needs: 'Needs a ChatGPT account.' },
 }
 const WAITS: Partial<Record<PhoneApp['step'], string>> = {
@@ -98,10 +98,20 @@ function send(event: Event) {
         </div>
       </div>
       <p v-else>{{ text.where }}</p>
+      <div v-if="app === 'claude'" class="steps">
+        <p><strong>On every other device:</strong></p>
+        <ol>
+          <li>Open <a href="https://claude.ai/code" target="_blank" rel="noopener noreferrer">claude.ai/code</a>, or <strong>Code</strong> in the Claude app, with the same account.</li>
+          <li>Choose <strong>Forge {{ sandbox }}</strong>, under Remote Control or Devices.</li>
+          <li>Start a chat, or open one from the list.</li>
+        </ol>
+        <p class="small muted">Up to 32 chats at the same time. They all work in /workspace, so do not let two chats change the same file. Chats that you start over SSH are not in this list.</p>
+      </div>
       <template v-if="app === 'codex'">
         <CodeBlock v-if="now.code" :text="now.code" label="Copy the code" />
         <p class="small muted">The code works once and for a short time. For another one, turn this off and on.</p>
       </template>
+      <p class="small muted">It turns on again when the sandbox starts, until you turn it off. While it is on, the sandbox does not stop when idle.</p>
     </template>
     <template v-else>
       <p role="status">{{ WAITS[step!] }}</p>
@@ -117,6 +127,8 @@ header, .answer { display: flex; align-items: center; gap: 12px; }
 h3, p { margin: 0; }
 .answer > .input-group { flex: 1; min-width: 0; }
 .line { height: 18px; }
+.steps { display: grid; gap: 4px; }
+ol { margin: 0; padding-left: 20px; }
 .scan { display: flex; align-items: center; gap: 16px; }
 .scan > div { display: grid; gap: 8px; min-width: 0; }
 .narrow { display: none; }

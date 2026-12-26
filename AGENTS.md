@@ -57,6 +57,7 @@ class Sandbox:
     grants: tuple[str, ...] = ()          # other token ids allowed to use it
     state: str = "stopped"                # running | stopped | missing
     backed_up: float = 0                  # time of the last backup, 0 = never
+    phone: tuple[str, ...] = ()           # apps that turn on again when it starts
 
 @dataclass(frozen=True)
 class ExecResult:
@@ -166,7 +167,7 @@ class Forge:
 ```
 
 - `manager.py` is the facade; `runner.py` starts sandboxes and holds them, `jobs.py`, `files.py`, `watch.py`, `phone.py` and `upkeep.py` do the work. `docker_backend.py` uses the `docker_*.py` files.
-- `phone.py` runs each app in the tmux server `forge-phone` of the sandbox and reads its screen. Only links to the sites in `LINK_RE` reach the page. A job waits beside it, so the sandbox does not stop when idle.
+- `phone.py` runs each app in the tmux server `forge-phone` of the sandbox and reads its screen. Only links to the sites in `LINK_RE` reach the page. A job waits beside it, so the sandbox does not stop when idle. The upkeep loop calls `run_due`, which turns the apps in `Sandbox.phone` on again.
 - File paths are relative to `/workspace` or absolute under it. Anything resolving outside raises `Invalid`.
 - `run` starts a background job in the sandbox (`setsid`, log and exit files under `/tmp/forge/jobs/<job>`), waits up to `timeout` (at most 600 s) and returns. An unfinished job keeps running. Jobs survive a service restart.
 - ZIP upload skips `.env`, `.env.*` (except `.env.example`), `.secrets`, `secrets`, `node_modules`, `.venv`. It refuses absolute or `..` entries, links, and more than 200 MB unpacked.

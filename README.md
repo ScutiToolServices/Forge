@@ -93,15 +93,15 @@ The Codex app can run Codex inside a sandbox over SSH. The sandbox needs network
 
 Codex's own command sandbox needs user namespaces, which a Forge sandbox does not allow. `sandbox_mode = "danger-full-access"` turns it off, so the Forge sandbox is the only boundary: Codex can use all its files and its network. An existing `config.toml` is not changed; set `sandbox_mode` there yourself. Codex stays signed in in the home folder, so do not share that sandbox.
 
-### A sandbox on your phone
+### A sandbox on all your devices
 
-Open the sandbox on the page and press **Phone**. No SSH and no VPN is needed for Claude and Codex: the sandbox only makes outgoing connections.
+Open the sandbox on the page and press **All devices**. No SSH and no VPN is needed for Claude and Codex: the sandbox only makes outgoing connections.
 
-- **Claude**: **Turn on** installs Claude Code if it is missing, asks you to sign in the first time and starts [Remote Control](https://code.claude.com/docs/en/remote-control) in `/workspace`. It answers that program's questions about trusting the folder and turning on Remote Control with yes. Then scan the QR code with the phone; it opens the session in the Claude app. Needs a paid Claude plan.
+- **Claude**: **Turn on** installs Claude Code if it is missing, asks you to sign in the first time and starts [Remote Control](https://code.claude.com/docs/en/remote-control) in `/workspace`. It answers that program's questions about trusting the folder and turning on Remote Control with yes. Then scan the QR code with the phone; it opens the session in the Claude app. On any other device open [claude.ai/code](https://claude.ai/code) or **Code** in the Claude app with the same account and choose `Forge <name>`. It holds up to 32 chats at the same time, all in `/workspace`; chats started over SSH are not among them. Needs a paid Claude plan.
 - **Codex**: **Turn on** does the same with `codex remote-control` and shows a pairing code for the ChatGPT app. This command is experimental, and OpenAI's documentation covers only computers with Windows or macOS. It cannot start while the Codex app of another device holds the sandbox: stop and start the sandbox, then turn it on first.
 - **ClaudeBridge**: **Open** leads to port 29654 of the same server, where its server version listens. Add the sandbox there once under **SSH connections**.
 
-A sandbox does not stop when idle while Claude or Codex is on. A stop, a rebuild or a restart of the server turns them off; press **Turn on** again. The sign-ins stay in the home folder, so do not share that sandbox. The first installation downloads several hundred MB.
+A sandbox does not stop when idle while Claude or Codex is on. A stop or a rebuild ends the connection, and Forge turns it on again within a minute after the sandbox starts, until you press **Turn off**. After a restart of the server, start the sandbox first. When a connection fails, Forge tries again after 5 minutes, then after 10, 20 and so on. Claude brings earlier chats back only within about four hours. The sign-ins stay in the home folder, so do not share that sandbox. The first installation downloads several hundred MB.
 
 ### Claude Code chats in a sandbox
 

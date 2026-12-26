@@ -50,7 +50,7 @@ class Forge:
         self._files = SandboxFiles(self._runner)
         self._watch = SandboxWatch(self._runner)
         self.upkeep = Upkeep(self._runner, self._lock)
-        self.phone = Phone(self._runner, self._jobs)
+        self.phone = Phone(self._runner, self._jobs, self._lock)
         self._reaper_task: asyncio.Task | None = None
         self._opened = False
 
@@ -275,7 +275,7 @@ class Forge:
     async def _reaper_loop(self) -> None:
         while True:
             await asyncio.sleep(REAPER_INTERVAL)
-            for step in (self._reap_once, self.upkeep.run_due):
+            for step in (self._reap_once, self.upkeep.run_due, self.phone.run_due):
                 try:
                     await step()
                 except Exception:
