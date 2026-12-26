@@ -43,6 +43,7 @@ async function submit() {
           :aria-invalid="!!error" :aria-describedby="`${id}-error`" />
         <span :id="`${id}-error`" class="field-error" role="alert">{{ error }}</span>
       </div>
+      <p class="small muted">You stay logged in on this device for 30 days, or until you sign out.</p>
       <button class="primary" type="submit">Log in</button>
     </form>
   </AuthFrame>

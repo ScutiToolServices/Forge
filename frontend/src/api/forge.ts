@@ -1,17 +1,19 @@
 import type { Api, Backup, Health, PhoneApp, PhoneAppName, Sandbox, SandboxNow, Setting, SshKey, Token } from './api'
-import { HttpClient } from './http'
+import { ApiError, HttpClient } from './http'
 import type { RequestOptions } from './http'
 
-/** The admin API. The password lives only here, in memory, and goes with every request. */
+/** The admin API. The password lives only here, in memory. After a reload the session cookie, which scripts cannot read, takes its place. */
 export function forgeApi(onSessionEnd: () => void): Api {
   let password = ''
+  /** Undefined: not asked yet whether the cookie still works. */
+  let active: boolean | undefined
   let session = new AbortController()
   const http = new HttpClient({
     // Relative to the page, so it works below a proxy path.
     base: '',
-    headers: (): Record<string, string> => password ? { 'X-Admin-Password': password } : {},
+    headers: (): Record<string, string> => password ? { 'X-Admin-Password': password } : { 'X-Forge-Session': '1' },
     onSessionEnd() {
-      if (!password) return
+      if (!active) return
       end()
       onSessionEnd()
     },
@@ -19,6 +21,7 @@ export function forgeApi(onSessionEnd: () => void): Api {
 
   function end() {
     password = ''
+    active = false
     session.abort()
     session = new AbortController()
   }
@@ -29,7 +32,8 @@ export function forgeApi(onSessionEnd: () => void): Api {
   async function signIn(candidate: string) {
     password = candidate
     try {
-      await send('admin/settings', { signIn: true })
+      await send('forge/admin/session', { method: 'POST', signIn: true })
+      active = true
     } catch (error) {
       password = ''
       throw error
@@ -37,14 +41,21 @@ export function forgeApi(onSessionEnd: () => void): Api {
   }
 
   return {
-    signedIn: async () => password !== '',
+    signedIn: async () => active ??= (await send<{ signed_in: boolean }>('forge/admin/session')).signed_in,
     needsSetup: async () => (await send<{ needs_setup: boolean }>('admin/state')).needs_setup,
     async setUp(code, candidate) {
       await send('admin/setup', { method: 'POST', body: { code, password: candidate }, signIn: true })
       await signIn(candidate)
     },
     signIn,
-    signOut: async () => end(),
+    async signOut() {
+      try {
+        await send('forge/admin/session', { method: 'DELETE', signIn: true })
+      } catch (error) {
+        if (!(error instanceof ApiError && (error.status === 401 || error.status === 403))) throw error // it had ended already
+      }
+      end()
+    },
     listSandboxes: async () => (await send<{ sandboxes: Sandbox[] }>('forge/admin/sandboxes')).sandboxes,
     createSandbox: (fields) => send<Sandbox>('forge/admin/sandboxes', { method: 'POST', body: fields, slow: true }),
     startSandbox: (name) => send(`${sandbox(name)}/start`, { method: 'POST', slow: true }),

@@ -21,7 +21,7 @@ The web page, in `frontend/` (pnpm only): `pnpm dev` (port 29918, needs the serv
 - Errors sent to callers hold no host paths and no keys.
 - The web page has the look and the parts of `Templates/ConsoleTemplate`; its `AGENTS.md` holds the UI rules. Exception: the darkest background is `#0f0f0f`. Relative URLs only.
 - `web/` is build output kept in git, because the image and the release copy it without Node. Never edit it; run `pnpm build` after a change in `frontend/` and commit both.
-- The admin password stays in page memory (`frontend/src/api/forge.ts`), never in browser storage. Text from a sandbox is shown as text only, never with `v-html`.
+- The admin password stays in page memory (`frontend/src/api/forge.ts`), never in browser storage. Only the `HttpOnly` cookie `forge_session` outlives a reload; it works only with the header `X-Forge-Session`, which other sites cannot send, and never reaches a sandbox. Text from a sandbox is shown as text only, never with `v-html`.
 - A sandbox (not a short-lived helper container) never gets the Docker socket, extra capabilities or a published port.
 
 ## Dependencies (`pyproject.toml`)
@@ -191,6 +191,8 @@ class KeyStore:                                           # SQLite in the data f
     async def find(self, public_key: str) -> dict | None  # compares type and key data, not the comment
 ```
 
+`sessions.py`: `SessionAuth` keeps hashes of session tokens in `sessions.db`, bound to the salt of the password, so another password ends them all. `SessionMiddleware` turns a valid cookie into the admin header, so every admin route accepts it.
+
 `webkeys.py`:
 
 ```python
@@ -222,6 +224,7 @@ Admin routes need header `X-Admin-Password` (check it as `scuti_tool_common.admi
 
 | Route | Body and reply |
 |---|---|
+| `GET`, `POST`, `DELETE /forge/admin/session` | `{signed_in}`, needs no password; the password starts a 30-day session cookie; sign out |
 | `GET`, `POST /forge/admin/sandboxes` | `{sandboxes:[...]}`; create as above plus `mount?`, `owner?` |
 | `PATCH`, `DELETE /forge/admin/sandboxes/{name}` | `{idle_minutes?, owner?, grants?, cpus?, memory_mb?, pids?, network?, lan?}` |
 | `GET /forge/admin/sandboxes/{name}/now` | `{usage, disk, outdated, work}`; `usage` and `disk` are null when it does not run |

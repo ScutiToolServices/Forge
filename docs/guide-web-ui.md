@@ -6,7 +6,7 @@ Open `http://<host>:29409/`. The old address `/admin/` leads there.
 
 Start Forge, copy the setup code from the log and choose a password of 12 to 200 characters. Forgotten password: `run.bat`, option 4.
 
-The password is kept only while the page is open: after a reload, log in again.
+You stay logged in on a device for 30 days, also after a reload, a restart or an update of Forge. **Sign out** ends it on that device. A password reset ends it on all devices. The browser keeps a sign-in cookie, never the password. Anyone who uses the unlocked device in that time can open Forge, so sign out on a shared one.
 
 ## Sandboxes
 

@@ -7,6 +7,7 @@ import { toasts } from '../ui/toast'
 import { forgeApi } from './forge'
 
 const PASSWORD = 'correct horse battery'
+let cookie = false
 const server = vi.fn<(path: string, options: RequestInit) => { status: number; body: unknown }>()
 const answer = (body: unknown, status = 200) => ({ status, body })
 
@@ -14,7 +15,8 @@ const answer = (body: unknown, status = 200) => ({ status, body })
 AbortSignal.any ??= ([first]) => first
 
 beforeEach(() => {
-  server.mockImplementation((path, { headers }) => path === 'admin/state' ? answer({ needs_setup: false })
+  server.mockImplementation((path, { headers, method }) => path === 'admin/state' ? answer({ needs_setup: false })
+    : path === 'forge/admin/session' && method === 'GET' ? answer({ signed_in: cookie })
     : (headers as Record<string, string>)['X-Admin-Password'] === PASSWORD ? answer({}) : answer({ detail: 'Wrong password or setup code.' }, 401))
   vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
     const { status, body } = server(path, options)
@@ -22,7 +24,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(body), { status })
   })
 })
-afterEach(() => { vi.unstubAllGlobals(); server.mockReset(); toasts.length = 0 })
+afterEach(() => { cookie = false; vi.unstubAllGlobals(); server.mockReset(); toasts.length = 0 })
 
 test('a wrong password keeps the user signed out and does not count as a session that ended', async () => {
   const ended = vi.fn()
@@ -32,6 +34,19 @@ test('a wrong password keeps the user signed out and does not count as a session
   expect(ended).not.toHaveBeenCalled()
   await api.signIn(PASSWORD)
   expect(await api.signedIn()).toBe(true)
+})
+
+test('after a reload the cookie signs in without the password, until sign-out', async () => {
+  cookie = true
+  const api = forgeApi(() => {})
+  expect(await api.signedIn()).toBe(true)
+  expect(server.mock.lastCall![1].headers).toEqual({ 'X-Forge-Session': '1' })
+  server.mockImplementationOnce(() => { throw new Error('offline') })
+  await expect(api.signOut()).rejects.toThrow('could not be reached')
+  expect(await api.signedIn()).toBe(true)
+  await api.signOut()
+  expect(server.mock.lastCall![1].method).toBe('DELETE')
+  expect(await api.signedIn()).toBe(false)
 })
 
 test('errors of both admin APIs are readable', async () => {
