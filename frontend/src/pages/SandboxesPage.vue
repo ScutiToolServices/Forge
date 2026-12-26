@@ -38,7 +38,7 @@ const reload = (event: MouseEvent) => press(event.currentTarget as HTMLElement, 
 </script>
 
 <template>
-  <div class="page split" :class="{ open: name, collapsed }">
+  <div class="page split" :class="{ open: name, narrow: collapsed }">
     <h2 class="sr-only">Sandboxes</h2>
     <section class="panel split-list" aria-label="Sandboxes">
       <header class="split-head">
@@ -95,14 +95,14 @@ const reload = (event: MouseEvent) => press(event.currentTarget as HTMLElement, 
 /* Narrower, the list and the sandbox are never side by side. */
 @media (max-width: 899px) { .list-toggle { display: none; } }
 @media (min-width: 900px) {
-  .page.collapsed { grid-template-columns: 64px minmax(0, 1fr); }
-  .collapsed .split-list .split-head { justify-content: center; padding-inline: 8px; }
-  .collapsed .list-toggle { margin: 0; }
-  .collapsed .split-list .split-head > :not(.list-toggle), .collapsed .split-list li > a > :not(.short), .collapsed .notice, .collapsed .split-list .split-empty { display: none; }
-  .collapsed .split-list .split-body { padding-inline: 8px 0; }
-  .collapsed .split-list li > a { justify-items: center; padding: 10px 0; }
-  .collapsed .short { display: inline-flex; }
-  .collapsed .short strong { color: var(--text); }
-  .collapsed .list-warning { display: inline-grid; align-self: center; margin-block-start: 8px; flex: none; }
+  .page.narrow { grid-template-columns: 64px minmax(0, 1fr); }
+  .narrow .split-list .split-head { justify-content: center; padding-inline: 8px; }
+  .narrow .list-toggle { margin: 0; }
+  .narrow .split-list .split-head > :not(.list-toggle), .narrow .split-list li > a > :not(.short), .narrow .notice, .narrow .split-list .split-empty { display: none; }
+  .narrow .split-list .split-body { padding-inline: 8px 0; }
+  .narrow .split-list li > a { justify-items: center; padding: 10px 0; }
+  .narrow .short { display: inline-flex; }
+  .narrow .short strong { color: var(--text); }
+  .narrow .list-warning { display: inline-grid; align-self: center; margin-block-start: 8px; flex: none; }
 }
 </style>
