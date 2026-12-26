@@ -5,25 +5,25 @@ import tempfile
 import time
 import unittest
 
-from scuti_forge import manager
+from scuti_forge import job_scripts
 
 
 @unittest.skipUnless(sys.platform == "linux", "job scripts need Linux")
 class JobScripts(unittest.TestCase):
     def launch(self, command):
         self.job = f"test-{time.monotonic_ns()}"
-        subprocess.run(["/bin/sh", "-c", manager._LAUNCH_SCRIPT, "forge-job", self.job, tempfile.gettempdir(), command],
+        subprocess.run(["/bin/sh", "-c", job_scripts.LAUNCH_SCRIPT, "forge-job", self.job, tempfile.gettempdir(), command],
                        check=True)
 
     def status(self):
-        out = subprocess.run([sys.executable, "-I", "-c", manager._JOB_SCRIPT, self.job, "0"],
+        out = subprocess.run([sys.executable, "-I", "-c", job_scripts.JOB_SCRIPT, self.job, "0"],
                              check=True, capture_output=True).stdout
         head, _, body = out.partition(b"\n")
         done, code, _offset = head.split()
         return done == b"1", code, body
 
     def unfinished(self):
-        return subprocess.run([sys.executable, "-I", "-c", manager._SCAN_JOBS_SCRIPT, "/tmp/forge/jobs"]).returncode == 3
+        return subprocess.run([sys.executable, "-I", "-c", job_scripts.SCAN_JOBS_SCRIPT, "/tmp/forge/jobs"]).returncode == 3
 
     def wait_for(self, check):
         for _ in range(100):
@@ -41,7 +41,7 @@ class JobScripts(unittest.TestCase):
         time.sleep(0.3)
         self.assertFalse(self.status()[0])
         self.assertTrue(self.unfinished())
-        subprocess.run([sys.executable, "-I", "-c", manager._KILL_SCRIPT, self.job], check=True)
+        subprocess.run([sys.executable, "-I", "-c", job_scripts.KILL_SCRIPT, self.job], check=True)
         self.assertEqual(self.status()[:2], (True, b"143"))
 
         # A container stop kills the job before it writes an exit code.

@@ -1,6 +1,7 @@
 import { inject } from 'vue'
 import type { InjectionKey } from 'vue'
 
+export interface Limits { cpus: number; memory_mb: number; pids: number }
 export interface Sandbox {
   name: string
   /** "admin" or the id of a token. */
@@ -8,7 +9,9 @@ export interface Sandbox {
   /** Unix seconds. */
   created: number
   network: boolean
-  limits: { cpus: number; memory_mb: number; pids: number }
+  /** With network: it may also reach the local network. */
+  lan: boolean
+  limits: Limits
   /** 0: never stops by itself. */
   idle_minutes: number
   /** The host folder used as workspace. */
@@ -16,9 +19,26 @@ export interface Sandbox {
   /** Ids of other tokens that may use it. */
   grants: string[]
   state: 'running' | 'stopped' | 'missing'
+  /** Unix seconds of the last backup, 0 for none. */
+  backed_up: number
 }
 /** `mount` is a host folder below one of the allowed folders. */
-export interface NewSandbox { name: string; owner: string; network: boolean; mount?: string }
+export interface NewSandbox { name: string; owner: string; network: boolean; lan: boolean; mount?: string }
+/** Only what changes. Another network rebuilds the sandbox. */
+export type SandboxChanges = Partial<Limits & Pick<Sandbox, 'idle_minutes' | 'network' | 'lan'>>
+
+export interface SandboxNow {
+  /** Only while it runs, as `disk`. */
+  usage: { cpu_percent: number; memory_mb: number; processes: number } | null
+  /** A size is null when counting took too long. */
+  disk: { jobs: number; workspace_mb: number | null; home_mb: number | null; free_mb: number; total_mb: number } | null
+  /** A rebuild would give it a newer image. */
+  outdated: boolean
+  /** The last or running slow work. */
+  work: { action: 'rebuild' | 'backup' | 'restore'; running: boolean; error: string } | null
+}
+/** `size` in bytes. */
+export interface Backup { file: string; size: number }
 
 export interface SshKey {
   id: string
@@ -64,9 +84,16 @@ export interface Api {
   startSandbox(name: string): Promise<void>
   stopSandbox(name: string): Promise<void>
   deleteSandbox(name: string): Promise<void>
+  editSandbox(name: string, changes: SandboxChanges): Promise<Sandbox>
+  getNow(name: string): Promise<SandboxNow>
+  /** These three only start the work; `getNow` tells how it goes. */
+  rebuildSandbox(name: string): Promise<void>
+  backUp(name: string): Promise<void>
+  restore(name: string, file: string): Promise<void>
+  listBackups(name: string): Promise<Backup[]>
   /** `grants` replaces the whole list. */
   shareSandbox(name: string, grants: string[]): Promise<Sandbox>
-  /** The address works for an hour, only in a browser on the PC that runs Forge. */
+  /** The address works for an hour, and without a link domain in Settings only on the server itself. */
   openPort(name: string, port: number): Promise<string>
   /** Answers how many files were written. Starts a stopped sandbox, as `downloadZip` does. */
   uploadZip(name: string, folder: string, zip: File): Promise<number>
@@ -84,6 +111,8 @@ export interface Api {
   getHealth(): Promise<Health>
   /** Answers when the image is built, which takes minutes. */
   buildImage(): Promise<void>
+  /** The end of the last or running build. */
+  getBuildLog(): Promise<string>
 }
 
 export const apiKey: InjectionKey<Api> = Symbol('api')

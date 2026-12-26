@@ -4,37 +4,50 @@ import { useRouter } from 'vue-router'
 import { useApi } from '../api/api'
 import type { Sandbox } from '../api/api'
 import { ApiError } from '../api/http'
-import { change } from '../lib/data'
-import { when } from '../lib/format'
+import { change, useData } from '../lib/data'
+import { networkLabel } from '../lib/network'
+import { relative, when } from '../lib/format'
 import { useOwners } from '../lib/owners'
 import AlertBox from '../ui/AlertBox.vue'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import Icon from '../ui/Icon.vue'
 import { toast } from '../ui/toast'
 import { press } from '../ui/usePress'
+import BackupsDialog from './BackupsDialog.vue'
 import ConnectDialog from './ConnectDialog.vue'
+import EditSandboxDialog from './EditSandboxDialog.vue'
 import FilesDialog from './FilesDialog.vue'
 import PortDialog from './PortDialog.vue'
+import SandboxUseList from './SandboxUseList.vue'
 import ShareDialog from './ShareDialog.vue'
 import { STATES } from './states'
+import { useSandboxNow } from './useSandboxNow'
 
 const props = defineProps<{ sandbox: Sandbox }>()
 const api = useApi()
 const router = useRouter()
 const { ownerName } = useOwners()
-const working = ref(false)
+const turning = ref(false)
 const deleting = ref(false)
 const sharing = ref(false)
 const opening = ref(false)
 const connecting = ref(false)
 const moving = ref(false)
 const upload = ref(false)
+const editing = ref(false)
+const rebuilding = ref(false)
+const keeping = ref(false)
+// The page makes a new view for each sandbox.
+const { now, error: nowError, restart: look, work, working } = useSandboxNow(props.sandbox.name)
+const { data: settings } = useData('settings')
+const setting = (key: string) => settings.value?.find((one) => one.key === key)?.value
+const locked = computed(() => working.value?.stops ?? false)
 const state = computed(() => STATES[props.sandbox.state])
 const facts = computed(() => {
-  const { owner, network, limits, idle_minutes: idle, created } = props.sandbox
+  const { owner, limits, idle_minutes: idle, created } = props.sandbox
   return [
     ['Owner', ownerName(owner)],
-    ['Network', network ? 'On' : 'Off'],
+    ['Network', networkLabel(props.sandbox)],
     ['Stops when idle', idle ? `After ${idle.toLocaleString()} ${idle === 1 ? 'minute' : 'minutes'}` : 'Never'],
     ['CPUs', limits.cpus.toLocaleString()],
     ['Memory', `${limits.memory_mb.toLocaleString()} MB`],
@@ -44,21 +57,25 @@ const facts = computed(() => {
 })
 
 async function turn(event: MouseEvent, next: 'running' | 'stopped') {
-  if (working.value) return
-  working.value = true
+  if (turning.value) return
+  turning.value = true
   const { name } = props.sandbox
   const on = next === 'running'
   const result = await press(event.currentTarget as HTMLElement, async () => {
     await (on ? api.startSandbox(name) : api.stopSandbox(name))
     await change(api, 'sandboxes', (all) => all.map((one) => one.name === name ? { ...one, state: next } : one))
   }, { lazy: true, tip: on ? 'Started' : 'Stopped', failTip: 'Failed' })
-  working.value = false
+  turning.value = false
   // Any other error is a request that signing out stopped.
   if (result?.error instanceof ApiError) toast(`${name}: ${result.error.message}`, 'error')
 }
 function files(up: boolean) {
   upload.value = up
   moving.value = true
+}
+async function rebuild() {
+  await api.rebuildSandbox(props.sandbox.name)
+  await look()
 }
 async function remove() {
   const { name } = props.sandbox
@@ -73,16 +90,28 @@ async function remove() {
     <RouterLink class="icon-button split-back" to="/sandboxes" aria-label="Back to the list" title="Back to the list"><Icon name="chevron" /></RouterLink>
     <h3 class="name" :title="sandbox.name">{{ sandbox.name }}</h3>
     <span class="state grow" :class="state.tone" role="status">{{ state.label }}</span>
-    <button class="icon-button" type="button" aria-label="Start" title="Start" :disabled="sandbox.state === 'running'" @click="turn($event, 'running')"><Icon name="play" /></button>
-    <button class="icon-button" type="button" aria-label="Stop" title="Stop" :disabled="sandbox.state !== 'running'" @click="turn($event, 'stopped')"><Icon name="stop" /></button>
-    <button class="icon-button error" type="button" aria-haspopup="dialog" aria-label="Delete sandbox" title="Delete sandbox" :disabled="working" @click="deleting = true"><Icon name="trash" /></button>
+    <button class="icon-button" type="button" aria-label="Start" title="Start" :disabled="sandbox.state !== 'stopped' || locked" @click="turn($event, 'running')"><Icon name="play" /></button>
+    <button class="icon-button" type="button" aria-label="Stop" title="Stop" :disabled="sandbox.state !== 'running' || locked" @click="turn($event, 'stopped')"><Icon name="stop" /></button>
+    <button class="icon-button error" type="button" aria-haspopup="dialog" aria-label="Delete sandbox" title="Delete sandbox" :disabled="turning || !!working" @click="deleting = true"><Icon name="trash" /></button>
   </header>
   <div class="split-body body">
-    <AlertBox v-if="sandbox.state === 'missing'" tone="error">Its container is gone from Docker. Delete the sandbox and create it again.</AlertBox>
+    <div v-if="working" class="work" role="status">
+      <span>{{ working.doing }}…{{ working.stops ? ' The sandbox stays closed until it is done.' : '' }}</span>
+      <progress class="progress" :aria-label="working.doing" />
+    </div>
+    <AlertBox v-else-if="work?.error" tone="error" :title="`The last ${work.action} did not work`">{{ work.error }}</AlertBox>
+    <AlertBox v-if="sandbox.state === 'missing' && !locked" tone="error">Its container is gone from Docker. Press Rebuild to make it again with the files that are left.</AlertBox>
     <dl>
       <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
     </dl>
+    <SandboxUseList :sandbox="sandbox" :now="now" :error="nowError" />
     <ul class="list-group">
+      <li>
+        <span class="grow about"><strong>Limits and network</strong><span class="small muted">Change the idle stop, CPUs, memory, processes and network</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Edit limits and network" title="Edit" :disabled="!!working" @click="editing = true"><Icon name="edit" /></button>
+        </div>
+      </li>
       <li>
         <span class="grow about"><strong>Connect</strong><span class="small muted">Steps for SSH, the Claude desktop app and Codex on another device</span></span>
         <div class="tools">
@@ -108,14 +137,31 @@ async function remove() {
           <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Open a port" title="Open a port" @click="opening = true"><Icon name="external" /></button>
         </div>
       </li>
+      <li>
+        <span class="grow about"><strong>Backups</strong><span class="small muted">{{ work?.running && work.action === 'backup' ? 'Backing up…' : sandbox.backed_up ? `Last one ${relative(sandbox.backed_up)}` : 'None yet' }}</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Backups" title="Backups" :disabled="!!working" @click="keeping = true"><Icon name="archive" /></button>
+        </div>
+      </li>
+      <li>
+        <span class="grow about"><strong>Rebuild</strong><span class="small" :class="now?.outdated && !working ? 'newer' : 'muted'">{{ work?.running && work.action === 'rebuild' ? 'Rebuilding…' : now?.outdated ? 'A rebuild brings this sandbox up to date' : 'Make it again from the current image, with its files and sign-ins' }}</span></span>
+        <div class="tools">
+          <button class="icon-button" type="button" aria-haspopup="dialog" aria-label="Rebuild" title="Rebuild" :disabled="!!working" @click="rebuilding = true"><Icon name="refresh" /></button>
+        </div>
+      </li>
     </ul>
   </div>
   <ConnectDialog v-model:open="connecting" :sandbox="sandbox" />
   <FilesDialog v-model:open="moving" :sandbox="sandbox" :upload="upload" />
   <ShareDialog v-model:open="sharing" :sandbox="sandbox" />
   <PortDialog v-model:open="opening" :sandbox="sandbox" />
+  <EditSandboxDialog v-model:open="editing" :sandbox="sandbox" @saved="look" />
+  <BackupsDialog v-model:open="keeping" :sandbox="sandbox" :folder="String(setting('backup_folder') ?? '')" :hours="Number(setting('backup_hours') ?? 0)" @started="look" />
+  <ConfirmDialog v-model:open="rebuilding" title="Rebuild this sandbox?" action="Rebuild" safe :work="rebuild">
+    Everything that runs in “{{ sandbox.name }}” stops, and programs installed outside the workspace and the home folder go. Files in both, sign-ins and settings stay.
+  </ConfirmDialog>
   <ConfirmDialog v-model:open="deleting" title="Delete this sandbox?" action="Delete" :work="remove">
-    “{{ sandbox.name }}” {{ sandbox.mount ? 'is removed. The mounted folder stays.' : 'and all its files are removed.' }} This cannot be undone.
+    “{{ sandbox.name }}” {{ sandbox.mount ? 'and its home folder with the sign-ins are removed. The mounted folder stays.' : 'and all its files are removed.' }} This cannot be undone.
   </ConfirmDialog>
 </template>
 
@@ -125,6 +171,8 @@ async function remove() {
 dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 16px 24px; margin: 0; }
 .tools { display: flex; gap: 2px; }
 .about { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.work { display: grid; gap: 8px; }
+.newer { color: var(--accent); }
 dt { color: var(--muted); font-size: 12px; }
 dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 </style>

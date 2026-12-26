@@ -1,6 +1,6 @@
 # Docker on this device
 
-Not yet run.
+Not yet run with Docker Desktop. The same Compose file runs on a ZimaOS server.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ The setup code is in `docker compose logs forge`.
 docker compose up -d --build
 ```
 
-Data stays in the `forge_data` volume. Sandboxes are separate containers, so `docker compose down` leaves them.
+Data stays in the `forge_data` volume. Sandboxes are separate containers, so `docker compose down` leaves them. When the page says that a sandbox is behind, press **Build** in **Settings**, then **Rebuild** in the sandbox.
 
 ## Problems
 
@@ -42,4 +42,6 @@ Data stays in the `forge_data` volume. Sandboxes are separate containers, so `do
 |---|---|
 | `Docker is not reachable` | Start Docker Desktop |
 | `Sandbox image is not built` | Press **Build** in **Settings** on the web page |
+| The build of the image failed | Read **Build log** in **Settings** |
+| `Set a backup folder in Settings first` | Fill in **Backup folder** in **Settings** |
 | Forgotten password | `run.bat`, option 4, then **The Docker service** |

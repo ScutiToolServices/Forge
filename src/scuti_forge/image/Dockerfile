@@ -15,6 +15,7 @@ RUN apt-get update \
         curl \
         git \
         gnupg \
+        iproute2 \
         openssh-sftp-server \
         procps \
         ripgrep \

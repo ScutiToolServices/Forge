@@ -1,4 +1,4 @@
-import type { Api, Health, Sandbox, Setting, SshKey, Token } from './api'
+import type { Api, Backup, Health, Sandbox, SandboxNow, Setting, SshKey, Token } from './api'
 import { HttpClient } from './http'
 import type { RequestOptions } from './http'
 
@@ -50,6 +50,12 @@ export function forgeApi(onSessionEnd: () => void): Api {
     startSandbox: (name) => send(`${sandbox(name)}/start`, { method: 'POST', slow: true }),
     stopSandbox: (name) => send(`${sandbox(name)}/stop`, { method: 'POST', slow: true }),
     deleteSandbox: (name) => send(sandbox(name), { method: 'DELETE', slow: true }),
+    editSandbox: (name, changes) => send<Sandbox>(sandbox(name), { method: 'PATCH', body: changes, slow: true }),
+    getNow: (name) => send<SandboxNow>(`${sandbox(name)}/now`),
+    rebuildSandbox: (name) => send(`${sandbox(name)}/rebuild`, { method: 'POST' }),
+    backUp: (name) => send(`${sandbox(name)}/backups`, { method: 'POST' }),
+    restore: (name, file) => send(`${sandbox(name)}/restore`, { method: 'POST', body: { file } }),
+    listBackups: async (name) => (await send<{ backups: Backup[] }>(`${sandbox(name)}/backups`, { slow: true })).backups,
     shareSandbox: (name, grants) => send<Sandbox>(sandbox(name), { method: 'PATCH', body: { grants } }),
     openPort: async (name, port) => (await send<{ url: string }>(`${sandbox(name)}/open`, { method: 'POST', body: { port } })).url,
     uploadZip: async (name, dest, zip) => (await send<{ files: number }>(`${sandbox(name)}/upload?${new URLSearchParams({ dest })}`, { method: 'POST', body: zip, slow: true })).files,
@@ -64,5 +70,6 @@ export function forgeApi(onSessionEnd: () => void): Api {
     saveSettings: async (values) => (await send<{ settings: Setting[] }>('admin/settings', { method: 'PUT', body: { values } })).settings,
     getHealth: () => send<Health>('health'),
     buildImage: () => send('admin/download', { method: 'POST', slow: true }),
+    getBuildLog: async () => (await send<{ log: string }>('forge/admin/build-log')).log,
   }
 }

@@ -131,11 +131,14 @@ export function connectSteps({ host }: Address, sandbox: { name: string; idle_mi
       text: 'What runs in tmux goes on after you disconnect. The same command brings you back. Press Ctrl+B, then D to leave.',
       code: `ssh -t ${alias} tmux new -A -s work`,
       note: sandbox.idle_minutes
-        ? `This sandbox stops after ${sandbox.idle_minutes} idle minutes, which ends everything in it. For long work set “Default idle stop” in Settings to 0, then create the sandbox again. Save its files first: deleting it also deletes files that are not in a folder on the server.`
+        ? `This sandbox stops after ${sandbox.idle_minutes} idle minutes, which ends everything in it. For long work press Edit in the sandbox and set “Idle stop” to 0.`
         : undefined,
     },
   ]
 }
+
+/** Shows a web app of the sandbox on the device that runs it, through SSH. */
+export const tunnelCommand = ({ host }: Address, sandbox: string, port: number) => `ssh -N -L ${port}:localhost:${port} -p ${SSH_PORT} ${sandbox}@${host}`
 
 export function tokenSteps({ url }: Address, token = '<token>'): SetupStep[] {
   const header = `X-Internal-Token: ${token}`

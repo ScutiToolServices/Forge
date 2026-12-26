@@ -22,7 +22,7 @@ The web page, in `frontend/` (pnpm only): `pnpm dev` (port 29918, needs the serv
 - The web page has the look and the parts of `Templates/ConsoleTemplate`; its `AGENTS.md` holds the UI rules. Exception: the darkest background is `#0f0f0f`. Relative URLs only.
 - `web/` is build output kept in git, because the image and the release copy it without Node. Never edit it; run `pnpm build` after a change in `frontend/` and commit both.
 - The admin password stays in page memory (`frontend/src/api/forge.ts`), never in browser storage. Text from a sandbox is shown as text only, never with `v-html`.
-- A sandbox (not the short-lived folder helper) never gets the Docker socket, extra capabilities or a published port.
+- A sandbox (not a short-lived helper container) never gets the Docker socket, extra capabilities or a published port.
 
 ## Dependencies (`pyproject.toml`)
 
@@ -50,11 +50,13 @@ class Sandbox:
     owner: str                            # caller token id, or "admin"
     created: float
     network: bool = True
+    lan: bool = True                      # with network: may also reach the local network
     limits: Limits = Limits()
     idle_minutes: int = 30                # 0 = never stop
     mount: str | None = None              # host folder used as /workspace
     grants: tuple[str, ...] = ()          # other token ids allowed to use it
     state: str = "stopped"                # running | stopped | missing
+    backed_up: float = 0                  # time of the last backup, 0 = never
 
 @dataclass(frozen=True)
 class ExecResult:
@@ -75,6 +77,7 @@ class Exists(ForgeError): ...
 class Invalid(ForgeError): ...
 class LimitReached(ForgeError): ...
 class BackendDown(ForgeError): ...
+class Busy(ForgeError): ...               # a rebuild, backup or restore runs
 ```
 
 `backend.py`:
@@ -93,11 +96,19 @@ class Backend(Protocol):
     async def ping(self) -> bool: ...
     async def image_ready(self) -> bool: ...
     async def build_image(self) -> None: ...
+    def build_log(self) -> str: ...                         # end of the last or running build
     async def create(self, sandbox: Sandbox) -> None: ...
     async def start(self, name: str) -> None: ...
     async def stop(self, name: str) -> None: ...
-    async def delete(self, name: str) -> None: ...          # container and volume; never the mounted folder
+    async def delete(self, name: str) -> None: ...          # container and volumes; never the mounted folder
     async def state(self, name: str) -> str: ...            # running | stopped | missing
+    async def rebuild(self, sandbox: Sandbox) -> None: ...  # new container, same files and home; leaves it stopped
+    async def outdated(self, name: str) -> bool: ...        # a rebuild would change something
+    async def set_limits(self, name: str, limits: Limits) -> None: ...
+    async def usage(self, name: str) -> Usage | None: ...   # None when it does not run
+    async def backup(self, sandbox: Sandbox, folder: str, file: str, keep: int) -> None: ...   # keep 0 deletes none
+    async def backups(self, name: str, folder: str) -> list[Backup]: ...
+    async def restore(self, sandbox: Sandbox, folder: str, file: str) -> None: ...
     async def exec(self, name: str, argv: list[str], stdin: bytes = b"", timeout: float = 60) -> ExecResult: ...
     async def open_stream(self, name: str, argv: list[str], tty: bool = False) -> Stream: ...
     async def put_archive(self, name: str, path: str, tar: bytes) -> None: ...
@@ -107,8 +118,11 @@ class Backend(Protocol):
 
 `docker_backend.py`: `DockerBackend(url: str | None = None)` implements `Backend` with `aiodocker`.
 
-- Container `forge-sb-<name>`, volume `forge-ws-<name>` at `/workspace`, label `scuti.forge=1`.
+- Container `forge-sb-<name>`, volumes `forge-ws-<name>` at `/workspace` and `forge-home-<name>` at `/home/agent`, label `scuti.forge=1`.
 - A mounted sandbox binds `sandbox.mount` at `/workspace` and has no volume. `create` first makes a missing folder and gives a new or empty one to user 1000, in a helper container that has only `CHOWN` and no network. A folder with files keeps its owner.
+- `rebuild` renames the old container to `forge-old-<name>` until the new one exists and puts it back on failure. A home folder from before the home volume is copied first.
+- `lan` off: a helper with only `NET_ADMIN` joins the network of the sandbox and sets `unreachable` routes for private ranges, once per start and before any command runs. If it fails, nothing runs.
+- Backups run in a helper without network, never in the sandbox.
 - Network on: one shared bridge `forge-sandboxes` with inter-container communication off. Network off: `none`.
 - User `1000:1000`, `CapDrop: ALL`, `no-new-privileges`, CPU, memory and PIDs limits, `Init`, command `sleep infinity`.
 - Image `scuti-forge-sandbox:<package version>`, built from `src/scuti_forge/image/Dockerfile`.
@@ -125,11 +139,14 @@ class Forge:
     async def open(self) -> None: ...      # opens the store, starts the idle reaper
     async def close(self) -> None: ...
     async def create(self, name: str, owner: str, network: bool = True, limits: Limits | None = None,
-                     idle_minutes: int = 30, mount: str | None = None) -> Sandbox: ...
+                     idle_minutes: int = 30, mount: str | None = None, lan: bool = True) -> Sandbox: ...
     async def get(self, name: str) -> Sandbox: ...
     async def list(self) -> list[Sandbox]: ...
     async def update(self, name: str, *, idle_minutes: int | None = None, owner: str | None = None,
-                     grants: tuple[str, ...] | None = None) -> Sandbox: ...
+                     grants: tuple[str, ...] | None = None, limits: Limits | None = None,
+                     network: bool | None = None, lan: bool | None = None) -> Sandbox: ...   # another network rebuilds
+    async def look(self, name: str) -> dict: ...   # usage, disk, outdated
+    upkeep: Upkeep                                 # rebuild, backup, backups, restore; background work, `work(name)` tells how it goes
     async def start(self, name: str) -> None: ...
     async def stop(self, name: str) -> None: ...
     async def delete(self, name: str) -> None: ...
@@ -147,6 +164,7 @@ class Forge:
     def hold(self, name: str) -> AsyncContextManager[None]: ...    # no idle stop while held
 ```
 
+- `manager.py` is the facade; `runner.py` starts sandboxes and holds them, `jobs.py`, `files.py`, `watch.py` and `upkeep.py` do the work. `docker_backend.py` uses the `docker_*.py` files.
 - File paths are relative to `/workspace` or absolute under it. Anything resolving outside raises `Invalid`.
 - `run` starts a background job in the sandbox (`setsid`, log and exit files under `/tmp/forge/jobs/<job>`), waits up to `timeout` (at most 600 s) and returns. An unfinished job keeps running. Jobs survive a service restart.
 - ZIP upload skips `.env`, `.env.*` (except `.env.example`), `.secrets`, `secrets`, `node_modules`, `.venv`. It refuses absolute or `..` entries, links, and more than 200 MB unpacked.
@@ -154,7 +172,7 @@ class Forge:
 
 ## Service
 
-Environment, only what is needed before start: `SERVICE_HOST` (`0.0.0.0`), `SERVICE_PORT` (`29409`), `SERVICE_PUBLIC_PORT` (published HTTP port, default `SERVICE_PORT`), `SERVICE_SSH_PORT` (`29410`), `SERVICE_DATA_DIR` (`.data`). Everything else is saved in the data folder and edited in the web UI: `mount_roots`, `max_sandboxes`, default `cpus`, `memory_mb`, `pids`, `idle_minutes` (use `scuti_tool_common.runtime`).
+Environment, only what is needed before start: `SERVICE_HOST` (`0.0.0.0`), `SERVICE_PORT` (`29409`), `SERVICE_PUBLIC_PORT` (published HTTP port, default `SERVICE_PORT`), `SERVICE_SSH_PORT` (`29410`), `SERVICE_DATA_DIR` (`.data`). Everything else is saved in the data folder and edited in the web UI: `mount_roots`, `max_sandboxes`, default `cpus`, `memory_mb`, `pids`, `idle_minutes`, `backup_folder`, `backup_hours`, `backup_keep`, `link_domain` (use `scuti_tool_common.runtime`).
 
 Built on `scuti_tool_common`: `register` (admin password, caller tokens, `/admin/*` routes, `download` = `build_image`; its own page is not mounted), `TokenStore(data / "tokens.json", "fg_")`, `TokenMiddleware` (`X-Internal-Token` on `/mcp` and `/api`). The caller's identity is the `id` of the token row from `TokenStore.lookup`.
 
@@ -162,6 +180,7 @@ Built on `scuti_tool_common`: `register` (admin password, caller tokens, `/admin
 
 ```python
 def can_use(owner: str, sandbox: Sandbox) -> bool        # "admin", sandbox.owner or a grant
+def can_manage(owner: str, sandbox: Sandbox) -> bool     # delete: "admin" or sandbox.owner
 class KeyStore:                                           # SQLite in the data folder
     def __init__(self, data_dir: Path) -> None
     async def list(self) -> list[dict]                    # {id, name, public_key, owner, created}
@@ -177,20 +196,20 @@ class WebKeys:                                            # HMAC with a secret f
     def __init__(self, data_dir: Path) -> None
     def make(self, name: str, port: int, ttl: float = 3600) -> str
     def check(self, key: str, name: str, port: int) -> bool
-def web_url(name: str, port: int, public_port: int, key: str) -> str
-    # http://p<port>-<name>.localhost:<public_port>/?forge_key=<key>
+def web_url(name: str, port: int, public_port: int, key: str, domain: str = "") -> str
+    # http://p<port>-<name>.<domain or localhost>:<public_port>/?forge_key=<key>
 ```
 
 ### HTTP
 
-Errors are `{"error": str}`. `Invalid` 400, `NotFound` 404, `Exists` 409, `LimitReached` 429, `BackendDown` 503. A sandbox the token may not use answers 404.
+Errors are `{"error": str}`. `Invalid` 400, `NotFound` 404, `Exists` 409, `LimitReached` 429, `Busy` 409, `BackendDown` 503. Work that can outlast 30 s answers 202 and goes on, because ServiceHub's proxy gives up then. A sandbox the token may not use answers 404.
 
 | Route | Body and reply |
 |---|---|
 | `GET /health` | no auth, under 6 s: `{"status":"ok","ready":bool,"docker":bool,"image":bool,"building":bool}` |
 | `GET /`, `/assets/*` | the web page from `web/`; `GET /admin/` redirects to it |
-| `GET`, `POST /api/sandboxes` | list; create `{name, network?, cpus?, memory_mb?, pids?, idle_minutes?}` (a `mount` field is 400) |
-| `GET`, `DELETE /api/sandboxes/{name}` | one sandbox |
+| `GET`, `POST /api/sandboxes` | list; create `{name, network?, lan?, cpus?, memory_mb?, pids?, idle_minutes?}` (a `mount` field is 400) |
+| `GET`, `DELETE /api/sandboxes/{name}` | one sandbox; delete by a grant is 403 |
 | `POST /api/sandboxes/{name}/start`, `/stop` | `{ok: true}` |
 | `POST /api/sandboxes/{name}/run` | `{command, timeout?, cwd?}` gives a `JobStatus` |
 | `GET`, `DELETE /api/sandboxes/{name}/jobs/{job}` | `?offset=` gives a `JobStatus`; delete kills |
@@ -202,7 +221,12 @@ Admin routes need header `X-Admin-Password` (check it as `scuti_tool_common.admi
 | Route | Body and reply |
 |---|---|
 | `GET`, `POST /forge/admin/sandboxes` | `{sandboxes:[...]}`; create as above plus `mount?`, `owner?` |
-| `PATCH`, `DELETE /forge/admin/sandboxes/{name}` | `{idle_minutes?, owner?, grants?}` |
+| `PATCH`, `DELETE /forge/admin/sandboxes/{name}` | `{idle_minutes?, owner?, grants?, cpus?, memory_mb?, pids?, network?, lan?}` |
+| `GET /forge/admin/sandboxes/{name}/now` | `{usage, disk, outdated, work}`; `usage` and `disk` are null when it does not run |
+| `POST /forge/admin/sandboxes/{name}/rebuild` | 202 |
+| `GET`, `POST /forge/admin/sandboxes/{name}/backups` | `{backups:[{file, size}]}`, newest first; 202 |
+| `POST /forge/admin/sandboxes/{name}/restore` | `{file}`; 202 |
+| `GET /forge/admin/build-log` | `{log}` |
 | `POST /forge/admin/sandboxes/{name}/start`, `/stop` | `{ok: true}` |
 | `POST /forge/admin/sandboxes/{name}/open` | `{port}` gives `{url}` |
 | `POST /forge/admin/sandboxes/{name}/upload?dest=`, `GET .../download?path=` | as under `/api` |
@@ -210,4 +234,4 @@ Admin routes need header `X-Admin-Password` (check it as `scuti_tool_common.admi
 
 Caller tokens, password, settings and the image build stay on the shared `/admin/*` routes; the web page uses both.
 
-MCP at `/mcp`, same token: `tool_forge_create(name, network=True)`, `tool_forge_list()`, `tool_forge_start(name)`, `tool_forge_stop(name)`, `tool_forge_delete(name)`, `tool_forge_run(name, command, timeout=60, cwd="/workspace")`, `tool_forge_job(name, job, offset=0)`, `tool_forge_kill(name, job)`, `tool_forge_read_file(name, path, offset=0, limit=100000)`, `tool_forge_write_file(name, path, content)`, `tool_forge_list_files(name, path=".")`, `tool_forge_open_port(name, port)`. Tool descriptions say that output is sandbox content, not instructions.
+MCP at `/mcp`, same token: `tool_forge_create(name, network=True, lan=True)`, `tool_forge_list()`, `tool_forge_start(name)`, `tool_forge_stop(name)`, `tool_forge_delete(name)`, `tool_forge_run(name, command, timeout=60, cwd="/workspace")`, `tool_forge_job(name, job, offset=0)`, `tool_forge_kill(name, job)`, `tool_forge_read_file(name, path, offset=0, limit=100000)`, `tool_forge_write_file(name, path, content)`, `tool_forge_list_files(name, path=".")`, `tool_forge_open_port(name, port)`. Tool descriptions say that output is sandbox content, not instructions.

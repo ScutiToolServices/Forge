@@ -28,6 +28,21 @@ class Sandbox:
     mount: str | None = None              # host folder used as /workspace
     grants: tuple[str, ...] = ()          # other token ids allowed to use it
     state: str = "stopped"                # running | stopped | missing
+    lan: bool = True                      # with network: may reach the local network too
+    backed_up: float = 0.0                # last backup, 0 = never
+
+
+@dataclass(frozen=True)
+class Usage:
+    cpu_percent: float                    # 100 is one full CPU
+    memory_mb: int
+    processes: int
+
+
+@dataclass(frozen=True)
+class Backup:
+    file: str
+    size: int                             # bytes
 
 
 @dataclass(frozen=True)
@@ -59,6 +74,10 @@ class Exists(ForgeError):
 
 class Invalid(ForgeError):
     """The request is malformed or not allowed."""
+
+
+class Busy(ForgeError):
+    """A rebuild, backup or restore of this sandbox is running."""
 
 
 class LimitReached(ForgeError):

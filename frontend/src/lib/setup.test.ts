@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { connectSteps, folderSteps, forgeAddress, tokenSteps } from './setup'
+import { connectSteps, folderSteps, forgeAddress, tokenSteps, tunnelCommand } from './setup'
 
 const box = { name: 'box', idle_minutes: 0, network: true, mount: '/data/box' }
 const at = (href: string) => forgeAddress(new URL(href) as unknown as Location)
@@ -24,5 +24,6 @@ test('the steps warn about what stops the work', () => {
   expect(code(connectSteps(place, box))).toMatch(/^ssh -t forge-box "test -d \/home\/agent && [^"$`]*codex login --device-auth"$/m)
   expect(JSON.stringify(connectSteps(place, { ...box, network: false }))).toContain('Codex cannot run in it')
   expect(JSON.stringify(connectSteps(place, { ...box, idle_minutes: 30, network: false }))).toMatch(/no network.*30 idle minutes/)
+  expect(tunnelCommand(place, 'box', 3000)).toBe('ssh -N -L 3000:localhost:3000 -p 29410 box@server.local')
   expect(code(tokenSteps(place, 'fg_x'))).toContain('/mcp --header "X-Internal-Token: fg_x"')
 })

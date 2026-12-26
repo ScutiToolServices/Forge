@@ -3,6 +3,10 @@ export const errorText = (error: unknown) => error instanceof Error ? error.mess
 export const when = (seconds: number) =>
   new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+const amount = (value: number, digits: number) => value.toLocaleString(undefined, { maximumFractionDigits: digits })
+/** Megabytes in the unit that reads best. */
+export const size = (mb: number) => mb >= 1024 ? `${amount(mb / 1024, 1)} GB` : mb >= 1 || mb === 0 ? `${amount(mb, 0)} MB` : `${amount(mb * 1024, 0)} KB`
+
 const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
 /** "2 minutes ago", "in 29 days". */
 export function relative(seconds: number, now = Date.now() / 1000): string {

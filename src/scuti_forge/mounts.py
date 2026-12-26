@@ -56,6 +56,15 @@ def _is_under(path, root, windows: bool) -> bool:
     return all(a == b for a, b in zip(path.parts[1 : len(root.parts)], root.parts[1:]))
 
 
+def overlaps(one: str, other: str) -> bool:
+    """Whether one folder is the other one or lies inside it."""
+    windows = _is_windows(one)
+    first, second = _parse(one, windows), _parse(other, windows)
+    if first is None or second is None:
+        return False
+    return _is_under(first, second, windows) or _is_under(second, first, windows)
+
+
 def check_mount(path: str, roots: Sequence[str]) -> str:
     """Return a normalized absolute mount path strictly inside one allowed root."""
     if not isinstance(path, str) or not path or "\x00" in path:

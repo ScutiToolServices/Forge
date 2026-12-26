@@ -2,7 +2,7 @@
 
 Local sandbox service for agents and people. HTTP (web page, API, MCP) on port `29409`, SSH on port `29410`. Each sandbox is a Docker container with its own workspace. Forge uses no model.
 
-**Status:** tested with a fake Docker backend only. No sandbox image has been built and no real sandbox has run.
+**Status:** runs in Docker on a ZimaOS server, with sandboxes used from the Claude desktop app, Codex and ClaudeBridge. Rebuild, backup and restore, changed limits, live use and “internet only” are tested with a fake Docker backend only.
 
 ## API
 
@@ -11,8 +11,8 @@ Callers send `X-Internal-Token`. Create one token per agent on the web page (`/`
 | Route | Purpose |
 |---|---|
 | `GET /health` | No token. `ready` is true when Docker answers and the sandbox image is built |
-| `GET`, `POST /api/sandboxes` | List; create `{name, network?, cpus?, memory_mb?, pids?, idle_minutes?}` |
-| `GET`, `DELETE /api/sandboxes/{name}` | One sandbox |
+| `GET`, `POST /api/sandboxes` | List; create `{name, network?, lan?, cpus?, memory_mb?, pids?, idle_minutes?}` |
+| `GET`, `DELETE /api/sandboxes/{name}` | One sandbox. Only its owner can delete it; a shared token gets 403 |
 | `POST /api/sandboxes/{name}/start`, `/stop` | Start or stop |
 | `POST /api/sandboxes/{name}/run` | `{command, timeout?, cwd?}` returns a job |
 | `GET`, `DELETE /api/sandboxes/{name}/jobs/{job}` | Read output from `?offset=`, or stop the job |
@@ -74,7 +74,7 @@ The app can run Claude Code inside a sandbox, so its file tools work there and t
 2. In the Code tab, open the environment menu of a new session, choose **Add SSH connection** and enter `forge-<name>`. If the login is refused, set **SSH key** to your private key, such as `~/.ssh/id_ed25519`.
 3. Choose the folder `/workspace` or a project below it.
 
-The app installs Claude Code in the sandbox's home folder and signs it in there. Do not share that sandbox with other tokens. A stop keeps this folder, a delete does not.
+The app installs Claude Code in the sandbox's home folder and signs it in there. Do not share that sandbox with other tokens. A stop and a rebuild keep this folder, a delete does not.
 
 To see the files on the server, mount a folder when you create the sandbox. Forge makes it if it is missing. A folder that already has files keeps its owner, so user id `1000` must be able to write to it. A mounted folder stays when the sandbox is deleted.
 
@@ -97,7 +97,7 @@ Codex's own command sandbox needs user namespaces, which a Forge sandbox does no
 
 The sandbox image has `tmux`, so a chat on your PC can keep a shell open in a sandbox with `tssh.py` from `scuti-stack`. Each chat gets its own tmux session, `chat-<id>`.
 
-1. On the settings page, set **Default idle stop (minutes)** to 0, then create the sandbox. An idle stop ends every tmux session; files in `/workspace` stay.
+1. Set the idle stop of the sandbox to 0 under **Limits and network**. An idle stop ends every tmux session; files in `/workspace` stay.
 2. Add the sandbox to `~/.ssh/config` on your PC:
 
    ```
@@ -111,7 +111,7 @@ The sandbox image has `tmux`, so a chat on your PC can keep a shell open in a sa
 3. Run `ssh forge-<name>` once yourself and accept the host key.
 4. Tell the chat to work in `forge-<name>`, folder `/workspace`. It runs `python scuti-stack/hooks/ssh_guard/tssh.py forge-<name> run "<cmd>"`.
 
-Chats share `/workspace`. Give each chat its own folder or git worktree when they edit the same project. A sandbox made from an older image has no `tmux`: build the image again on the settings page and create a new sandbox.
+Chats share `/workspace`. Give each chat its own folder or git worktree when they edit the same project. A sandbox made from an older image has no `tmux`: build the image again on the settings page, then press **Rebuild** in the sandbox.
 
 ## Admin page
 
@@ -125,17 +125,38 @@ Chats share `/workspace`. Give each chat its own folder or git worktree when the
 | Maximum sandboxes | 10 |
 | Default CPUs, memory, processes | 2, 4096 MB, 512 |
 | Default idle stop | 30 minutes (0 never stops) |
+| Backup folder | empty (backups off) |
+| Hours between backups | 0 (only by hand) |
+| Backups to keep per sandbox | 7 |
+| Domain for web app links | empty (links work only on the server itself) |
 
 Start-up values are in [the Docker guide](docs/guide-docker-same-device.md#settings).
+
+## Network of a sandbox
+
+| Choice | `network`, `lan` | Reaches |
+|---|---|---|
+| Internet and local network (default) | `true`, `true` | Everything the server reaches |
+| Internet only | `true`, `false` | The internet, not the server, your router or other devices at home |
+| Off | `false` | Nothing |
+
+“Internet only” blocks the private address ranges with routes, which the sandbox user cannot change, and uses public DNS. A change of network rebuilds the sandbox.
+
+## Rebuild and backups
+
+**Rebuild** makes the container again from the current image. `/workspace`, `/home/agent` and the settings stay. Running programs stop, and anything installed elsewhere is lost. The first rebuild of a sandbox made before this version also moves its home folder to its own volume.
+
+A **backup** is one `.tar.gz` file with the workspace and the home folder (without `.cache`), in `<backup folder>/<sandbox>/`. It holds sign-ins and secrets, so keep the folder private. A running sandbox is not stopped for a backup, so a file that changes at that moment can be incomplete. A **restore** saves the present state first, then puts the files of the backup back; files made later stay. Backups stay when the sandbox is deleted.
 
 ## Limits worth knowing
 
 - A container is weaker isolation than a virtual machine.
 - Forge holds the Docker socket, which gives near-full control of the Docker host.
-- With network on, sandbox code can reach your LAN and services on your PC.
+- With “Internet and local network”, sandbox code can reach your LAN and services on the server.
 - A token cannot exceed the default limits, mount folders or see other tokens' sandboxes.
-- Web app links (`http://p<port>-<name>.localhost:29409/`) work only in a browser on the same PC and expire after one hour.
-- A command that Forge itself times out keeps running inside the sandbox.
+- Web app links expire after one hour. Without a link domain they (`http://p<port>-<name>.localhost:29409/`) work only in a browser on the server itself; from another device use `ssh -N -L <port>:localhost:<port> -p 29410 <name>@<server>`, or set **Domain for web app links**.
+- A link domain such as `192-168-1-5.sslip.io` uses a public DNS service, which sees the names of your sandboxes. Some routers block names that lead to a home address.
+- A command that outlasts the `timeout` of `run` goes on as a job. Stop it with `DELETE .../jobs/{job}`.
 - Run directly on Windows, input to an SSH command does not close (`ssh box "cat > file"` waits).
 - ZIP upload skips `.env` files, `.secrets`, `secrets`, `node_modules` and `.venv`. Limit 200 MB.
 

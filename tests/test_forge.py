@@ -8,15 +8,19 @@ import pytest
 
 from scuti_forge import BackendDown, Exists, Forge, Invalid, LimitReached, NotFound, check_mount
 from scuti_forge.docker_backend import DockerBackend
-from scuti_forge.manager import _build_upload_tar
-from scuti_forge.types import ExecResult, Sandbox
+from scuti_forge.docker_config import sandbox_config
+from scuti_forge.docker_image import SandboxImage
+from scuti_forge.archives import build_upload_tar
+from scuti_forge.types import Backup, ExecResult, Sandbox, Usage
 
 
 class FakeBackend:
     def __init__(self):
         self.states = {}
         self.jobs_running = False
-        self.fail_create = False
+        self.fail_create = self.fail_rebuild = False
+        self.rebuilt, self.saved = [], []
+        self.limits = self.restored = None
 
     async def create(self, sandbox):
         if self.fail_create:
@@ -34,6 +38,32 @@ class FakeBackend:
 
     async def state(self, name):
         return self.states.get(name, "missing")
+
+    async def rebuild(self, sandbox):
+        self.rebuilt.append(sandbox)
+        if self.fail_rebuild:
+            raise BackendDown("Docker is not reachable")
+
+    async def outdated(self, name):
+        return False
+
+    async def set_limits(self, name, limits):
+        self.limits = limits
+
+    async def usage(self, name):
+        return Usage(12.5, 300, 4)
+
+    async def backup(self, sandbox, folder, file, keep):
+        self.saved.append((sandbox.name, folder, file, keep))
+
+    async def backups(self, name, folder):
+        return [Backup(file, 10) for box, _, file, _ in self.saved if box == name] + [Backup("notes.tar.gz", 1)]
+
+    async def restore(self, sandbox, folder, file):
+        self.restored = (sandbox.name, file, self.states[sandbox.name])
+
+    def build_log(self):
+        return "Step 1/9"
 
     async def exec(self, name, argv, stdin=b"", timeout=60):
         return ExecResult(3 if self.jobs_running else 0, b"")
@@ -75,7 +105,7 @@ async def test_idle_stop_respects_holds_and_jobs(forge):
     await forge.start("box")
 
     async def reap_when_idle():
-        forge._last_active["box"] = time.time() - 120
+        forge._runner.last_active["box"] = time.time() - 120
         await forge._reap_once()
         return forge.backend.states["box"]
 
@@ -114,7 +144,7 @@ def _zip(*names):
 
 
 def test_upload_owns_parents_and_skips_secrets():
-    data, names, files = _build_upload_tar(
+    data, names, files = build_upload_tar(
         _zip("a/b/c.txt", ".env", "a/.env.local", ".env.example", "node_modules/x", "secrets/key")
     )
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
@@ -124,17 +154,17 @@ def test_upload_owns_parents_and_skips_secrets():
     assert members["a"].isdir() and files == 2
     for bad in ("../x", "/x", "a/../../x", "C:/x"):
         with pytest.raises(Invalid):
-            _build_upload_tar(_zip(bad))
+            build_upload_tar(_zip(bad))
 
 
 def test_container_is_contained():
-    config = DockerBackend()._container_config(Sandbox("box", "admin", 0.0, network=False))
+    config = sandbox_config(Sandbox("box", "admin", 0.0, network=False), "image")
     host = config["HostConfig"]
     assert config["User"] == "1000:1000"
     assert host["CapDrop"] == ["ALL"] and host["Privileged"] is False
     assert host["SecurityOpt"] == ["no-new-privileges:true"]
     assert host["NetworkMode"] == "none"
-    assert [mount["Source"] for mount in host["Mounts"]] == ["forge-ws-box"]
+    assert [mount["Source"] for mount in host["Mounts"]] == ["forge-ws-box", "forge-home-box"]
     assert not {"Binds", "PortBindings", "CapAdd"} & set(host)
 
 
@@ -147,6 +177,10 @@ class FakeHelper:
 
     async def wait(self):
         self.calls.append("wait")
+        return {"StatusCode": 0}
+
+    async def log(self, **_):
+        return []
 
     async def delete(self, force=False):
         self.calls.append("delete")
@@ -171,7 +205,7 @@ async def test_mounted_folder_is_made_before_the_sandbox(monkeypatch):
         return Client()
 
     monkeypatch.setattr(DockerBackend, "_get_client", client)
-    monkeypatch.setattr(DockerBackend, "_image_exists", ready)
+    monkeypatch.setattr(SandboxImage, "exists", ready)
     await DockerBackend().create(Sandbox("box", "admin", 0, network=False, mount="/data/box"))
     assert calls == ["helper", "start", "wait", "delete", "forge-sb-box"]
     helper = configs[0]["HostConfig"]

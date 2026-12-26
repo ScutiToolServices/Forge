@@ -5,6 +5,8 @@ import type { Sandbox } from '../api/api'
 import { refresh, useData } from '../lib/data'
 import { errorText } from '../lib/format'
 import { useOwners } from '../lib/owners'
+import { NETWORKS, NETWORK_HINT, reachOf } from '../lib/network'
+import type { NetworkChoice } from '../lib/network'
 import { connectSteps, folderSteps, forgeAddress } from '../lib/setup'
 import AppDialog from '../ui/AppDialog.vue'
 import SelectMenu from '../ui/SelectMenu.vue'
@@ -20,7 +22,7 @@ const mounts = computed(() => String(settings.value?.find(({ key }) => key === '
 const example = computed(() => `${(mounts.value[0] ?? '/DATA/ForgeWorkspaces').replace(/[\\/]+$/, '')}/${form.name.trim() || 'my-project'}`)
 const suggested = computed(() => mounts.value.length && form.name.trim() ? example.value : '')
 const id = useId()
-const form = reactive({ name: '', owner: 'admin', mount: '', network: true })
+const form = reactive({ name: '', owner: 'admin', mount: '', network: 'all' as NetworkChoice })
 const errors = reactive({ name: '', server: '' })
 const busy = ref(false)
 const submit = ref<HTMLButtonElement>()
@@ -31,7 +33,7 @@ const connect = computed(() => made.value ? connectSteps(forgeAddress(location),
 watch(open, (now) => {
   if (!now) return
   made.value = undefined
-  Object.assign(form, { name: '', owner: 'admin', mount: '', network: true })
+  Object.assign(form, { name: '', owner: 'admin', mount: '', network: 'all' })
   Object.assign(errors, { name: '', server: '' })
 })
 
@@ -49,7 +51,7 @@ async function create() {
   if (errors.name) return
   busy.value = true
   const result = await press(submit.value!, async () => {
-    const sandbox = await api.createSandbox({ name, owner: form.owner, network: form.network, mount: form.mount.trim() || undefined })
+    const sandbox = await api.createSandbox({ name, owner: form.owner, ...reachOf(form.network), mount: form.mount.trim() || undefined })
     await refresh(api, 'sandboxes').catch(() => {}) // it is made; the page shows its own load error
     emit('created', sandbox)
     made.value = sandbox
@@ -86,7 +88,11 @@ async function create() {
         <input :id="`${id}-mount`" v-model="form.mount" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Forge’s own storage" :disabled="busy || !mounts.length" :aria-describedby="`${id}-mount-hint`">
         <p :id="`${id}-mount-hint`" class="hint">{{ mounts.length ? `A folder in ${mounts.join(' or ')}. Forge makes it if it is missing. Clear this to use Forge’s own storage.` : 'Add an allowed mount folder in Settings to use this.' }}</p>
       </div>
-      <label class="switch"><span>Network<span class="hint">Its code can reach the internet and your local network.</span></span><input v-model="form.network" type="checkbox" role="switch" :disabled="busy"></label>
+      <div class="field">
+        <span class="label">Network</span>
+        <SelectMenu :value="form.network" label="Network" :options="NETWORKS" :disabled="busy" @update:value="form.network = $event as NetworkChoice" />
+        <p class="hint">{{ NETWORK_HINT }}</p>
+      </div>
       </div>
       <section class="guide" aria-label="Setup on the server">
         <h3>To keep the files in a folder on the server</h3>

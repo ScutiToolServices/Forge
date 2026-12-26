@@ -82,6 +82,35 @@ def test_sharing_opens_and_closes_a_sandbox(tmp_path):
         for grants, expected in (([friend["id"]], 200), ([], 404)):
             assert client.patch("/forge/admin/sandboxes/box", headers=admin, json={"grants": grants}).status_code == 200
             assert (reach(friend), reach(other)) == (expected, 404)
+            refused = client.delete("/api/sandboxes/box", headers={"X-Internal-Token": friend["token"]}).status_code
+            assert refused == (403 if expected == 200 else 404)
+        assert client.get("/forge/admin/sandboxes/box", headers=admin).status_code == 405
+        assert client.delete("/forge/admin/sandboxes/box", headers=admin).status_code == 200
+
+
+def test_admin_edits_watches_and_backs_up(tmp_path):
+    auth = AdminAuth(tmp_path)
+    assert auth.setup(auth.reset_password(), PASSWORD)
+    app = build_app(Settings(data_dir=tmp_path, link_domain="Forge.Home."), forge=Forge(FakeBackend(), tmp_path))
+    with TestClient(app, base_url="http://localhost") as client:
+        client.headers["X-Admin-Password"] = PASSWORD
+        box = "/forge/admin/sandboxes/box"
+        made = client.post("/forge/admin/sandboxes", json={"name": "box", "lan": False}).json()
+        assert made["lan"] is False
+        changed = client.patch(box, json={"memory_mb": 512, "idle_minutes": 0}).json()
+        assert changed["limits"] == {"cpus": 2.0, "memory_mb": 512, "pids": 512} and changed["idle_minutes"] == 0
+        assert client.patch(box, json={"lan": "yes"}).status_code == 400
+        assert client.post(f"{box}/backups").json()["error"].startswith("Set a backup folder")
+        client.post(f"{box}/start")
+        now = client.get(f"{box}/now").json()
+        assert now["usage"] == {"cpu_percent": 12.5, "memory_mb": 300, "processes": 4} and now["work"] is None
+        assert client.post(f"{box}/rebuild").status_code == 202
+        assert client.get("/forge/admin/build-log").json() == {"log": "Step 1/9"}
+        url = client.post(f"{box}/open", json={"port": 3000}).json()["url"]
+        assert url.startswith("http://p3000-box.forge.home:29409/?forge_key=")
+        assert client.get("/", headers={"Host": "p3000-box.forge.home"}).status_code == 401
+        assert client.get("/", headers={"Host": "portal.forge.home"}).status_code == 200
+        assert client.get("/", headers={"Host": "p3000-box.other.home"}).status_code == 200
 
 
 def test_health_follows_the_image_build(tmp_path):

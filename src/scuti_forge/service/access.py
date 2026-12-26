@@ -31,6 +31,11 @@ def can_use(owner: str, sandbox: Sandbox) -> bool:
     return owner == "admin" or sandbox.owner == owner or owner in sandbox.grants
 
 
+def can_manage(owner: str, sandbox: Sandbox) -> bool:
+    """A grant lets a token use a sandbox, not delete it."""
+    return owner == "admin" or sandbox.owner == owner
+
+
 def _check_text(value: Any, label: str, limit: int) -> str:
     if not isinstance(value, str):
         raise Invalid(f"invalid {label}")

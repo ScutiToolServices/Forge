@@ -45,7 +45,7 @@ async function save() {
     <form novalidate @submit.prevent="save">
       <h2 :id="`${id}-title`">Share {{ sandbox.name }}</h2>
       <div class="dialog-body">
-        <p class="muted">These tokens and their SSH keys can use this sandbox fully, and can delete it. Its owner, {{ ownerName(sandbox.owner) }}, always can.</p>
+        <p class="muted">These tokens and their SSH keys can use this sandbox and change its files. Only its owner, {{ ownerName(sandbox.owner) }}, and Admin can delete it.</p>
         <label v-for="token in tokens" :key="token" class="switch"><span>{{ ownerName(token) }}</span><input v-model="chosen" type="checkbox" role="switch" :value="token" :disabled="busy"></label>
         <p v-if="!tokens.length">There is no other token yet. Create one on the Tokens page.</p>
       </div>

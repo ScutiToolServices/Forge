@@ -5,14 +5,18 @@ import { change, useData } from '../lib/data'
 import { errorText } from '../lib/format'
 import { building, buildImage } from '../lib/image'
 import { numberError } from '../lib/number'
+import { usePoll } from '../lib/usePoll'
 import RetryButton from '../ui/RetryButton.vue'
 import SelectMenu from '../ui/SelectMenu.vue'
+import CodeBlock from '../ui/CodeBlock.vue'
 import { theme } from '../ui/theme'
 import type { Theme } from '../ui/theme'
 import { press } from '../ui/usePress'
 
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
 const POLL_MS = 10_000
+const LOG_MS = 4000
+const EXAMPLES: Record<string, string> = { mount_roots: 'D:/Projects', backup_folder: '/DATA/ForgeBackups', link_domain: '192-168-1-5.sslip.io' }
 
 const api = useApi()
 const id = useId()
@@ -48,6 +52,9 @@ async function save() {
   if (result && !result.ok) saveError.value = errorText(result.error)
 }
 
+const { data: log, restart: readLog } = usePoll(() => api.getBuildLog(), LOG_MS)
+watch(building, () => { void readLog() })
+
 const docker = computed(() => !health.value ? { tone: '', text: healthError.value ? 'Unknown' : 'Checking' }
   : health.value.docker ? { tone: 'positive', text: 'Connected' } : { tone: 'error', text: 'Not reachable' })
 const image = computed(() => building.value ? { tone: '', text: 'Building' }
@@ -68,8 +75,8 @@ const build = () => press(buildButton.value!, () => buildImage(api), { lazy: tru
         <div class="field-row">
           <div v-for="{ key, label, kind, help } in settings" :key="key" class="field" :class="{ whole: kind === 'text' }">
             <label :for="`${id}-${key}`">{{ label }}</label>
-            <textarea v-if="kind === 'text'" :id="`${id}-${key}`" v-model="form[key]" class="mono" rows="3" spellcheck="false" autocapitalize="off" placeholder="D:/Projects" :aria-describedby="`${id}-${key}-hint`" />
-            <input v-else :id="`${id}-${key}`" v-model="form[key]" :inputmode="kind === 'int' ? 'numeric' : 'decimal'" autocomplete="off" :aria-invalid="!!errors[key]" :aria-describedby="`${id}-${key}-hint ${id}-${key}-error`">
+            <textarea v-if="key === 'mount_roots'" :id="`${id}-${key}`" v-model="form[key]" class="mono" rows="3" spellcheck="false" autocapitalize="off" :placeholder="EXAMPLES[key]" :aria-describedby="`${id}-${key}-hint`" />
+            <input v-else :id="`${id}-${key}`" v-model="form[key]" :inputmode="kind === 'text' ? 'text' : kind === 'int' ? 'numeric' : 'decimal'" autocomplete="off" autocapitalize="off" spellcheck="false" :placeholder="EXAMPLES[key]" :aria-invalid="!!errors[key]" :aria-describedby="`${id}-${key}-hint ${id}-${key}-error`">
             <p v-if="help" :id="`${id}-${key}-hint`" class="hint">{{ help }}</p>
             <p v-if="kind !== 'text'" :id="`${id}-${key}-error`" class="field-error">{{ errors[key] }}</p>
           </div>
@@ -88,6 +95,11 @@ const build = () => press(buildButton.value!, () => buildImage(api), { lazy: tru
             <div><dt>Image</dt><dd class="state" :class="image.tone" role="status">{{ image.text }}</dd></div>
           </dl>
           <p class="hint">Every sandbox starts from this image. Building it takes some minutes; you can use other pages meanwhile.</p>
+          <p class="hint">Existing sandboxes keep their old image until you press Rebuild in them.</p>
+          <details v-if="log" class="collapse">
+            <summary>Build log</summary>
+            <CodeBlock :text="log" label="Copy the build log" tabindex="0" />
+          </details>
           <div class="row foot">
             <progress v-if="building" class="progress" aria-label="Building the sandbox image" />
             <span class="grow" />
@@ -117,4 +129,5 @@ dd { margin: 0; font-weight: 600; }
 .foot { position: relative; padding-block-start: 12px; border-block-start: 1px solid var(--line); }
 /* On the line, so it moves nothing. */
 .progress { position: absolute; inset: -3px 0 auto; }
+.collapse :deep(pre) { max-height: 320px; overflow: auto; scrollbar-gutter: stable; }
 </style>

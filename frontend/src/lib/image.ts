@@ -37,6 +37,6 @@ async function followBuild(api: Api, error: unknown) {
 function failure({ status, message }: ApiError) {
   if (status === 409) return 'The image is already being built.'
   // The shared route talks about a model here.
-  if (status === 503) return 'The sandbox image could not be built. Check that Docker is running, then look in the service log.'
+  if (status === 503) return 'The sandbox image could not be built. The build log in Settings shows why.'
   return status === 0 ? `${message} The build may still be running.` : message
 }

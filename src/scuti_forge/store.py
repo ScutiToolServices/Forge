@@ -20,9 +20,13 @@ CREATE TABLE IF NOT EXISTS sandboxes (
     pids INTEGER NOT NULL,
     idle_minutes INTEGER NOT NULL,
     mount TEXT,
-    grants TEXT NOT NULL
+    grants TEXT NOT NULL,
+    lan INTEGER NOT NULL DEFAULT 1,
+    backed_up REAL NOT NULL DEFAULT 0
 )
 """
+# Columns that a data folder of an older version does not have yet.
+_ADDED = {"lan": "INTEGER NOT NULL DEFAULT 1", "backed_up": "REAL NOT NULL DEFAULT 0"}
 
 
 def _row_to_sandbox(row: sqlite3.Row) -> Sandbox:
@@ -39,6 +43,8 @@ def _row_to_sandbox(row: sqlite3.Row) -> Sandbox:
         idle_minutes=int(row["idle_minutes"]),
         mount=row["mount"],
         grants=tuple(json.loads(row["grants"])),
+        lan=bool(row["lan"]),
+        backed_up=float(row["backed_up"]),
     )
 
 
@@ -57,6 +63,10 @@ class Store:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=30000")
         conn.execute(_SCHEMA)
+        have = {row["name"] for row in conn.execute("PRAGMA table_info(sandboxes)")}
+        for column, kind in _ADDED.items():
+            if column not in have:
+                conn.execute(f"ALTER TABLE sandboxes ADD COLUMN {column} {kind}")
         conn.commit()
         self._conn = conn
 
@@ -83,14 +93,14 @@ class Store:
     def _list_sync(self, conn: sqlite3.Connection) -> list[Sandbox]:
         rows = conn.execute(
             "SELECT name, owner, created, network, cpus, memory_mb, pids, "
-            "idle_minutes, mount, grants FROM sandboxes ORDER BY rowid"
+            "idle_minutes, mount, grants, lan, backed_up FROM sandboxes ORDER BY rowid"
         ).fetchall()
         return [_row_to_sandbox(row) for row in rows]
 
     def _get_sync(self, conn: sqlite3.Connection, name: str) -> Sandbox | None:
         row = conn.execute(
             "SELECT name, owner, created, network, cpus, memory_mb, pids, "
-            "idle_minutes, mount, grants FROM sandboxes WHERE name = ?",
+            "idle_minutes, mount, grants, lan, backed_up FROM sandboxes WHERE name = ?",
             (name,),
         ).fetchone()
         return None if row is None else _row_to_sandbox(row)
@@ -99,7 +109,7 @@ class Store:
         try:
             conn.execute(
                 "INSERT INTO sandboxes (name, owner, created, network, cpus, memory_mb, "
-                "pids, idle_minutes, mount, grants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "pids, idle_minutes, mount, grants, lan, backed_up) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     sandbox.name,
                     sandbox.owner,
@@ -111,6 +121,8 @@ class Store:
                     sandbox.idle_minutes,
                     sandbox.mount,
                     json.dumps(list(sandbox.grants)),
+                    int(sandbox.lan),
+                    sandbox.backed_up,
                 ),
             )
             conn.commit()
@@ -120,11 +132,18 @@ class Store:
 
     def _update_sync(self, conn: sqlite3.Connection, sandbox: Sandbox) -> None:
         cursor = conn.execute(
-            "UPDATE sandboxes SET owner = ?, idle_minutes = ?, grants = ? WHERE name = ?",
+            "UPDATE sandboxes SET owner = ?, network = ?, cpus = ?, memory_mb = ?, pids = ?, "
+            "idle_minutes = ?, grants = ?, lan = ?, backed_up = ? WHERE name = ?",
             (
                 sandbox.owner,
+                int(sandbox.network),
+                sandbox.limits.cpus,
+                sandbox.limits.memory_mb,
+                sandbox.limits.pids,
                 sandbox.idle_minutes,
                 json.dumps(list(sandbox.grants)),
+                int(sandbox.lan),
+                sandbox.backed_up,
                 sandbox.name,
             ),
         )

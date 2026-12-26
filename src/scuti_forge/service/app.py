@@ -15,7 +15,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 
-from scuti_forge import BackendDown, Exists, Forge, ForgeError, Invalid, LimitReached, NotFound
+from scuti_forge import BackendDown, Busy, Exists, Forge, ForgeError, Invalid, LimitReached, NotFound
 from scuti_tool_common.admin import Backends, Usage, register
 from scuti_tool_common.admin_auth import AdminAuth
 from scuti_tool_common.middleware import TokenMiddleware
@@ -25,7 +25,7 @@ from scuti_tool_common.tokens import TokenStore
 from .access import KeyStore
 from .admin import register_admin
 from .api import RequestError, SharedBodyLimit, register_api
-from .config import Settings, apply_settings, live as live_settings, make_config
+from .config import Settings, apply_settings, backup_plan, live as live_settings, make_config
 from .mcp_tools import register_tools
 from .proxy import AppProxy
 from .webkeys import WebKeys
@@ -76,7 +76,7 @@ def _status_for(error: ForgeError) -> int:
         return 400
     if isinstance(error, NotFound):
         return 404
-    if isinstance(error, Exists):
+    if isinstance(error, (Exists, Busy)):
         return 409
     if isinstance(error, LimitReached):
         return 429
@@ -131,6 +131,7 @@ def build_app(
     if forge is None:
         forge = Forge(data_dir=data_dir)
     apply_settings(forge, settings)
+    forge.upkeep.plan = lambda: backup_plan(settings)
 
     # Non-loopback host disables FastMCP's localhost-only Host check, so host.docker.internal is accepted.
     mcp = FastMCP(name="forge", instructions=INSTRUCTIONS, host="0.0.0.0", port=base.port)
@@ -222,4 +223,4 @@ def build_app(
     app.state.settings = settings
     app.state.tokens = tokens
     app.state.auth = auth
-    return AppProxy(app, forge, web_keys)
+    return AppProxy(app, forge, web_keys, lambda: settings.link_domain)
