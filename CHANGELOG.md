@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The sandbox image has `ffmpeg`, fonts and the system libraries of headless Chrome, so a sandbox can render videos and test web pages. After this update, press **Build** in Settings, then **Rebuild** in each sandbox.
 - The web page keeps you logged in for 30 days on a device, also after a reload, a restart or an update. **Sign out** ends it on that device, a password reset on all devices.
 - **All devices** in a sandbox: one button each to use the same Claude and Codex chats on your phone and every computer, and a link to ClaudeBridge on the same server. Once on, it turns on again whenever the sandbox starts. QR codes open Claude and ClaudeBridge on the phone.
 - A **Restart** button for each sandbox.
