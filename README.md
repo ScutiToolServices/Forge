@@ -153,6 +153,10 @@ Start-up values are in [the Docker guide](docs/guide-docker-same-device.md#setti
 
 “Internet only” blocks the private address ranges with routes, which the sandbox user cannot change, and uses public DNS. A change of network rebuilds the sandbox.
 
+## Programs in a sandbox
+
+The image has Python, uv, Node, pnpm, git, a C compiler, `tmux`, `ffmpeg`, fonts and the system libraries of headless Chrome. Chrome itself is not in it: tools such as Playwright and HyperFrames download the version they need into `/home/agent`. Chrome's own sandbox cannot start there, so turn it off (`--no-sandbox`) and open only pages you trust. A sandbox has no root, so `apt-get install` does not work. Rendering uses the CPU.
+
 ## Rebuild and backups
 
 **Rebuild** makes the container again from the current image. `/workspace`, `/home/agent` and the settings stay. Running programs stop, and anything installed elsewhere is lost. The first rebuild of a sandbox made before this version also moves its home folder to its own volume.
