@@ -21,6 +21,7 @@ from .access import KeyStore, can_use
 from .api import MAX_UPLOAD_BYTES, get_accessible, parse_create, parse_limits, read_body, read_json, sandbox_dict
 from .config import apply_settings
 from .sessions import SESSION_COOKIE, SESSION_SECONDS, SessionAuth
+from .terminal import Tickets
 from .webkeys import WebKeys, web_url
 
 
@@ -32,6 +33,7 @@ def register_admin(
     web_keys: WebKeys,
     settings: Any,
     auth: SessionAuth,
+    tickets: Tickets,
 ) -> None:
     password_gate = AttemptGate()
     devices: dict[tuple[str, float, str], dict[str, Device]] = {}
@@ -283,6 +285,12 @@ def register_admin(
             raise Invalid("invalid port")
         key = web_keys.make(name, port)
         return JSONResponse({"url": web_url(name, port, settings.public_port, key, settings.link_domain)})
+
+    @route("/forge/admin/sandboxes/{name}/terminal", ["POST"])
+    async def admin_terminal(request: Request) -> Response:
+        name = request.path_params["name"]
+        await get_accessible(forge, "admin", name)
+        return JSONResponse({"ticket": tickets.make(name)}, headers={"Cache-Control": "no-store"})
 
     @route("/forge/admin/sandboxes/{name}/upload", ["POST"])
     async def admin_upload(request: Request) -> Response:

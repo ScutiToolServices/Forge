@@ -52,6 +52,10 @@ opencode (`opencode.json`):
 
 Citadel can connect to `/mcp` with its own token. Not yet tried.
 
+## Terminal
+
+Open a sandbox on the web page and press **Terminal** for a shell in `/workspace`. It needs no SSH key and works on every device that is signed in. The shell runs in `tmux` (server `forge-web`, session `web`), so programs keep running when the page closes, until the sandbox stops. Anyone signed in to the page can run commands in every sandbox.
+
 ## SSH
 
 The user name is the sandbox name. Only public keys work. Add a key in **SSH keys** on the web page, or with the admin API:
