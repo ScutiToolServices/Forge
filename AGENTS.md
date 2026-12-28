@@ -239,6 +239,8 @@ Admin routes need header `X-Admin-Password` (check it as `scuti_tool_common.admi
 | `GET /forge/admin/build-log` | `{log}` |
 | `POST /forge/admin/sandboxes/{name}/start`, `/stop`, `/restart` | `{ok: true}` |
 | `POST /forge/admin/sandboxes/{name}/open` | `{port}` gives `{url}` |
+| `POST /forge/admin/sandboxes/{name}/terminal` | `{ticket}`: one use, 30 seconds, for this sandbox |
+| WebSocket `/forge/terminal/{name}` | first message `{ticket, cols, rows}`; then bytes are shell text both ways, JSON `{cols, rows}` a new size, `{}` keeps it alive. Browsers send no `X-Forge-Session` here, so the cookie alone never opens it |
 | `POST /forge/admin/sandboxes/{name}/upload?dest=`, `GET .../download?path=` | as under `/api` |
 | `GET`, `POST /forge/admin/keys`; `DELETE /forge/admin/keys/{id}` | `{keys:[...]}`; `{name, public_key, owner}` |
 

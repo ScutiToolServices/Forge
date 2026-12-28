@@ -28,6 +28,7 @@ from .config import Settings, apply_settings, backup_plan, live as live_settings
 from .mcp_tools import register_tools
 from .proxy import AppProxy
 from .sessions import SessionAuth, SessionMiddleware
+from .terminal import Tickets, terminal_route
 from .webkeys import WebKeys
 
 INSTRUCTIONS = (
@@ -193,10 +194,12 @@ def build_app(
         download=build_image,
     )
     register_api(mcp, forge=forge, tokens=tokens, settings=settings)
-    register_admin(mcp, forge=forge, keys=key_store, web_keys=web_keys, settings=settings, auth=auth)
+    tickets = Tickets()
+    register_admin(mcp, forge=forge, keys=key_store, web_keys=web_keys, settings=settings, auth=auth, tickets=tickets)
     register_tools(mcp, forge=forge, tokens=tokens, web_keys=web_keys, settings=settings)
 
     app = mcp.streamable_http_app()
+    app.router.routes.append(terminal_route(forge, tickets))
     session_lifespan = app.router.lifespan_context
 
     @asynccontextmanager

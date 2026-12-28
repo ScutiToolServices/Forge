@@ -21,6 +21,7 @@ import PhoneDialog from './PhoneDialog.vue'
 import PortDialog from './PortDialog.vue'
 import SandboxUseList from './SandboxUseList.vue'
 import ShareDialog from './ShareDialog.vue'
+import TerminalDialog from './TerminalDialog.vue'
 import { STATES } from './states'
 import { useSandboxNow } from './useSandboxNow'
 
@@ -33,6 +34,7 @@ const deleting = ref(false)
 const sharing = ref(false)
 const opening = ref(false)
 const connecting = ref(false)
+const typing = ref(false)
 const phoning = ref(false)
 const moving = ref(false)
 const upload = ref(false)
@@ -122,9 +124,15 @@ async function remove() {
     <h4>Access and files</h4>
     <ul class="list-group">
       <li>
+        <button class="action" type="button" aria-haspopup="dialog" :disabled="locked || sandbox.state === 'missing'" @click="typing = true">
+          <span class="grow about"><strong>Terminal</strong><span class="small muted">Run commands here, on any device</span></span>
+          <span class="icon-button"><Icon name="terminal" /></span>
+        </button>
+      </li>
+      <li>
         <button class="action" type="button" aria-haspopup="dialog" @click="connecting = true">
           <span class="grow about"><strong>Connect</strong><span class="small muted">SSH, Claude Desktop and Codex</span></span>
-          <span class="icon-button"><Icon name="terminal" /></span>
+          <span class="icon-button"><Icon name="keys" /></span>
         </button>
       </li>
       <li>
@@ -175,6 +183,7 @@ async function remove() {
       </li>
     </ul>
   </div>
+  <TerminalDialog v-model:open="typing" :sandbox="sandbox" />
   <ConnectDialog v-model:open="connecting" :sandbox="sandbox" />
   <PhoneDialog v-model:open="phoning" :sandbox="sandbox" />
   <FilesDialog v-model:open="moving" :sandbox="sandbox" :upload="upload" />

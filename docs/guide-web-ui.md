@@ -18,6 +18,7 @@ The list shows every sandbox with its state. On a wide screen the button at its 
 
 After **Create** the page shows how to connect from another device: SSH setup, the Claude desktop app, Codex, copying files and `tmux`. **Connect** in the sandbox shows these steps again.
 
+- **Terminal**: a command window in `/workspace`, also on a phone. It reaches only the sandbox, and needs no SSH key. Programs keep running when you close it, and every device shows the same window. While it is open, the sandbox does not stop when idle. A stopped sandbox starts first.
 - **Limits and network**: change the idle stop, CPUs, memory, processes and network. Another network rebuilds the sandbox.
 - **All devices**: the same Claude and Codex chats on your phone and every computer. [How it works](../README.md#a-sandbox-on-all-your-devices).
 - **Files**: upload a ZIP file, which is unpacked in the workspace, or download the workspace or one folder as ZIP. At most 200 MB. An upload leaves out `.env` files, `node_modules` and `.venv`; a download holds everything. A stopped sandbox starts first.

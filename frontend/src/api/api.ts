@@ -125,6 +125,8 @@ export interface Api {
   shareSandbox(name: string, grants: string[]): Promise<Sandbox>
   /** The address works for an hour, and without a link domain in Settings only on the server itself. */
   openPort(name: string, port: number): Promise<string>
+  /** Bytes both ways are the text of the shell; JSON to the server is a new `size`. Starts a stopped sandbox. */
+  openTerminal(name: string, size: () => { cols: number; rows: number }): Promise<WebSocket>
   /** Answers how many files were written. Starts a stopped sandbox, as `downloadZip` does. */
   uploadZip(name: string, folder: string, zip: File): Promise<number>
   downloadZip(name: string, folder: string): Promise<Blob>

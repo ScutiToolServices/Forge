@@ -77,6 +77,12 @@ export function forgeApi(onSessionEnd: () => void): Api {
     sendPhoneCode: (name, app, code) => send(`${sandbox(name)}/phone/${app}/code`, { method: 'POST', body: { code } }),
     shareSandbox: (name, grants) => send<Sandbox>(sandbox(name), { method: 'PATCH', body: { grants } }),
     openPort: async (name, port) => (await send<{ url: string }>(`${sandbox(name)}/open`, { method: 'POST', body: { port } })).url,
+    async openTerminal(name, size) {
+      const { ticket } = await send<{ ticket: string }>(`${sandbox(name)}/terminal`, { method: 'POST' })
+      const socket = new WebSocket(new URL(`forge/terminal/${encodeURIComponent(name)}`, document.baseURI).href.replace(/^http/, 'ws'))
+      socket.addEventListener('open', () => socket.send(JSON.stringify({ ticket, ...size() })))
+      return socket
+    },
     uploadZip: async (name, dest, zip) => (await send<{ files: number }>(`${sandbox(name)}/upload?${new URLSearchParams({ dest })}`, { method: 'POST', body: zip, slow: true })).files,
     downloadZip: (name, path) => send<Blob>(`${sandbox(name)}/download?${new URLSearchParams({ path })}`, { file: true, slow: true }),
     listKeys: async () => (await send<{ keys: SshKey[] }>('forge/admin/keys')).keys,
